@@ -53,3 +53,8 @@ temp/
 # Private analyst notes (not tracked)
 PRIVATE-NOTES.md
 
+
+# More APK-related files
+*.apks
+*.xapk
+*.idsig
