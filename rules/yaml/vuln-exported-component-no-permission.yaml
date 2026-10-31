@@ -1,0 +1,15 @@
+schema_version: 1
+id: vuln-exported-component-no-permission
+title: Exported component declared without permission protection
+severity: info
+confidence: high
+cwe: CWE-926
+when:
+  all:
+    - components_any:
+        - exported: true
+          permission: none
+          exclude_launcher: true
+explanation: The manifest declares an exported component that does not require an access permission and is not a main launcher activity. Any other application installed on the device can invoke this component. To remediate, set android:exported="false" for internal components or define an android:permission requirement.
+references:
+  - https://cwe.mitre.org/data/definitions/926.html

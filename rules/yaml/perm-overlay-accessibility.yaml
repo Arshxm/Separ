@@ -1,0 +1,17 @@
+schema_version: 1
+id: perm-overlay-accessibility
+title: Overlay permission and accessibility service declared
+severity: suspicious
+confidence: medium
+cwe: null
+when:
+  all:
+    - permissions_all:
+        - android.permission.SYSTEM_ALERT_WINDOW
+    - components_any:
+        - type: service
+          permission: android.permission.BIND_ACCESSIBILITY_SERVICE
+explanation: The application declares the system overlay permission and registers a service binding to the Android Accessibility Service. This combination is a pattern associated with drawing overlay windows on top of target applications while intercepting or injecting user interface interactions.
+references:
+  - https://attack.mitre.org/techniques/T1417/002/
+  - https://attack.mitre.org/techniques/T1453/

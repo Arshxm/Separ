@@ -1,0 +1,12 @@
+schema_version: 1
+id: vuln-low-target-sdk
+title: Target SDK version is below Android 9
+severity: info
+confidence: medium
+cwe: null
+when:
+  all:
+    - target_sdk:
+        less_than: 28
+explanation: The application targets an Android API level below 28 (Android 9). Applications targeting legacy platforms run with relaxed platform security defaults, including permissive cleartext network traffic and unconstrained background execution. To remediate, update targetSdkVersion in the build configuration to a current supported API level.
+references: []

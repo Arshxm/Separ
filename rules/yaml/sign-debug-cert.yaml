@@ -1,0 +1,12 @@
+schema_version: 1
+id: sign-debug-cert
+title: Signed with a known Android debug certificate
+severity: info
+confidence: high
+cwe: null
+when:
+  all:
+    - signing:
+        debug_certificate: true
+explanation: The application is signed with a publicly available Android debug certificate. Debug keystores use well-known public keys and shared default passwords, and are intended solely for local development and testing.
+references: []

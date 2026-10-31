@@ -1,0 +1,13 @@
+schema_version: 1
+id: vuln-cleartext-traffic
+title: Cleartext HTTP traffic is explicitly permitted
+severity: info
+confidence: high
+cwe: CWE-319
+when:
+  all:
+    - application:
+        uses_cleartext_traffic: true
+explanation: The application explicitly enables android:usesCleartextTraffic, bypassing the platform default requiring encrypted TLS network connections. Unencrypted HTTP traffic is vulnerable to eavesdropping and interception on local networks. To remediate, use HTTPS exclusively or configure a restrictive Network Security Configuration.
+references:
+  - https://cwe.mitre.org/data/definitions/319.html

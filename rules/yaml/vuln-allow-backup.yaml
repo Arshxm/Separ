@@ -1,0 +1,13 @@
+schema_version: 1
+id: vuln-allow-backup
+title: Application backup is enabled
+severity: info
+confidence: high
+cwe: CWE-922
+when:
+  all:
+    - application:
+        allow_backup: true
+explanation: The application explicitly enables android:allowBackup in its manifest. On supported devices, application private data can be extracted through adb backup or automatic cloud backup services. To remediate, set android:allowBackup="false" or define a secure backup rules XML configuration.
+references:
+  - https://cwe.mitre.org/data/definitions/922.html

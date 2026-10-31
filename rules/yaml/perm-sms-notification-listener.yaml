@@ -1,0 +1,18 @@
+schema_version: 1
+id: perm-sms-notification-listener
+title: SMS permission and notification listener service declared
+severity: suspicious
+confidence: medium
+cwe: null
+when:
+  all:
+    - permissions_any:
+        - android.permission.RECEIVE_SMS
+        - android.permission.READ_SMS
+    - components_any:
+        - type: service
+          permission: android.permission.BIND_NOTIFICATION_LISTENER_SERVICE
+explanation: The application requests access to SMS messages and registers a service binding to the Notification Listener. This combination is a pattern associated with intercepting two-factor authentication codes and monitoring incoming notification alerts.
+references:
+  - https://attack.mitre.org/techniques/T1412/
+  - https://attack.mitre.org/techniques/T1517/

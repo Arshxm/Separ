@@ -1,0 +1,55 @@
+# Build and tool output
+build/
+**/build/
+.gradle/
+.kotlin/
+out/
+*.class
+*.log
+hs_err_pid*
+
+# IDE and OS files
+.idea/
+*.iml
+.vscode/
+local.properties
+.DS_Store
+Thumbs.db
+.externalNativeBuild
+.cxx
+captures/
+
+# Secrets and private keys
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+*.der
+.env
+secrets/
+keys/
+
+# Samples and binaries (no live or test binaries committed)
+*.apk
+*.aab
+*.dex
+*.so
+*.odex
+*.vdex
+*.oat
+*.art
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+samples/
+benign-apks/
+
+# Generated scan output and test temp dirs
+scan-reports/
+reports/
+tmp/
+temp/
+
+# Private analyst notes (not tracked)
+PRIVATE-NOTES.md
+
