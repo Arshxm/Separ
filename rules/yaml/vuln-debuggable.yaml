@@ -1,6 +1,6 @@
 schema_version: 1
 id: vuln-debuggable
-title: Application is debuggable in manifest
+title: App has debugging turned on
 severity: info
 confidence: high
 cwe: CWE-489
@@ -8,6 +8,7 @@ when:
   all:
     - application:
         debuggable: true
-explanation: The application explicitly enables the android:debuggable flag in its manifest. Debuggable applications permit runtime debugger attachment, arbitrary memory inspection, and local code execution through Android Debug Bridge (adb). To remediate, ensure android:debuggable is false or omitted in release builds.
+explanation: This app leaves debugging enabled. Someone with access to the device and a debugger connection could inspect the app while it runs. For release builds, set android:debuggable="false".
 references:
   - https://cwe.mitre.org/data/definitions/489.html
+

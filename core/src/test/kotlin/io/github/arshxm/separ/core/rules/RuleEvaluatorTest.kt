@@ -105,7 +105,8 @@ class RuleEvaluatorTest {
         assertEquals("perm-overlay-accessibility", f.id)
         assertEquals(Severity.SUSPICIOUS, f.severity)
         assertEquals(Confidence.MEDIUM, f.confidence)
-        assertEquals("AndroidManifest.xml:25", f.location)
+        assertEquals("AndroidManifest.xml:10", f.location)
+        assertTrue(f.evidence.contains("SYSTEM_ALERT_WINDOW"))
         assertTrue(f.evidence.contains("BIND_ACCESSIBILITY_SERVICE"))
     }
 
@@ -214,6 +215,17 @@ class RuleEvaluatorTest {
         assertEquals(Confidence.HIGH, f.confidence)
         assertEquals("META-INF/", f.location)
         assertTrue(f.evidence.contains("Android Debug"))
+        assertFalse(f.evidence.contains("[signature not verified]"))
+    }
+
+    @Test
+    fun `test sign-debug-cert appends signature not verified note when isVerified is false`() {
+        val sigInfo = createDebugSignatureInfo().copy(isVerified = false)
+        val findings = RuleEvaluator.evaluate(listOf(rule("sign-debug-cert")), null, sigInfo)
+        assertEquals(1, findings.size)
+        val f = findings.first()
+        assertTrue(f.evidence.contains("Android Debug"))
+        assertTrue(f.evidence.endsWith("[signature not verified]"))
     }
 
     @Test
@@ -323,6 +335,7 @@ class RuleEvaluatorTest {
                     type = ComponentType.ACTIVITY,
                     name = "com.example.app.ExposedActivity",
                     permission = null,
+                    explicitExported = true,
                     effectiveExported = true
                 )
             )
@@ -337,7 +350,7 @@ class RuleEvaluatorTest {
         assertEquals(Confidence.HIGH, f.confidence)
         assertEquals("AndroidManifest.xml:33", f.location)
         assertTrue(f.evidence.contains("ExposedActivity"))
-        assertTrue(f.evidence.contains("permission=none"))
+        assertTrue(f.evidence.contains("[exported: explicit; no permission]"))
     }
 
     @Test
@@ -510,5 +523,34 @@ class RuleEvaluatorTest {
 
         assertEquals(1, findings.size, "Only sign-debug-cert should fire when manifest is null")
         assertEquals("sign-debug-cert", findings.first().id)
+    }
+
+    @Test
+    fun `test finding location is the line of the first evidence part when several evidence parts exist`() {
+        val manifest = ParsedManifest(
+            packageName = "com.example.multipart",
+            permissions = listOf("android.permission.SYSTEM_ALERT_WINDOW"),
+            components = listOf(
+                ManifestComponent(
+                    type = ComponentType.SERVICE,
+                    name = "com.example.multipart.OverlayService",
+                    permission = "android.permission.BIND_ACCESSIBILITY_SERVICE",
+                    effectiveExported = true
+                )
+            )
+        )
+        // First part (permission) is at line 8; second part (service) is at line 20
+        val lineNumbers = ManifestLineNumbers(
+            permissionLines = mapOf("android.permission.SYSTEM_ALERT_WINDOW" to 8),
+            componentLines = mapOf("com.example.multipart.OverlayService" to 20)
+        )
+
+        val findings = RuleEvaluator.evaluate(listOf(rule("perm-overlay-accessibility")), manifest, null, lineNumbers)
+        assertEquals(1, findings.size)
+        val f = findings.first()
+        // ADR 0014: when a finding has several evidence parts, its location is the line of the first part.
+        assertEquals("AndroidManifest.xml:8", f.location, "Location must be the line of the first evidence part (permission line 8, not service line 20)")
+        assertTrue(f.evidence.startsWith("<uses-permission"))
+        assertTrue(f.evidence.contains("<service"))
     }
 }

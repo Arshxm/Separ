@@ -232,4 +232,23 @@ class ManifestParserTest {
         assertNotNull(finding)
         assertEquals("manifest-malformed", finding!!.id)
     }
+
+    @Test
+    fun `test provider readPermission and writePermission extraction`() {
+        val bytes = buildAxml { doc ->
+            val app = doc.documentElement!!.getElement("application")!!
+            val provider = app.newElement("provider")
+            provider.getOrCreateAttribute("android:name", 0).valueAsString = ".ProtectedProvider"
+            provider.getOrCreateAttribute("android:readPermission", 0).valueAsString = "com.example.READ_DATA"
+            provider.getOrCreateAttribute("android:writePermission", 0).valueAsString = "com.example.WRITE_DATA"
+            provider.getOrCreateAttribute("android:permission", 0).valueAsString = "com.example.GENERAL_PERMISSION"
+        }
+        val parsed = ManifestParser.parse(bytes)
+        assertFalse(parsed.isMalformed)
+        val prov = parsed.providers.first { it.name == "com.example.sample.ProtectedProvider" }
+        assertEquals("com.example.READ_DATA", prov.readPermission)
+        assertEquals("com.example.WRITE_DATA", prov.writePermission)
+        assertEquals("com.example.GENERAL_PERMISSION", prov.permission)
+    }
 }
+

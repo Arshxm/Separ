@@ -77,15 +77,15 @@ class ManifestTextFormatterTest {
 
         val debuggableLine = lineNumbers.applicationFlagLines["debuggable"]
         assertNotNull(debuggableLine)
-        assertTrue(lines[debuggableLine!! - 1].contains("<application"))
+        assertTrue(lines[debuggableLine!! - 1].contains("debuggable"))
 
         val actLine = lineNumbers.componentLines["io.github.arshxm.separ.test.MainActivity"]
         assertNotNull(actLine)
-        assertTrue(lines[actLine!! - 1].contains("<activity"))
+        assertTrue(lines[actLine!! - 1].contains("MainActivity"))
 
         val targetSdkLine = lineNumbers.targetSdkLine
         assertNotNull(targetSdkLine)
-        assertTrue(lines[targetSdkLine!! - 1].contains("<uses-sdk"))
+        assertTrue(lines[targetSdkLine!! - 1].contains("targetSdkVersion") || lines[targetSdkLine - 1].contains("<uses-sdk"))
     }
 
     @Test
@@ -100,7 +100,7 @@ class ManifestTextFormatterTest {
 
         val result = ManifestTextFormatter.format(doc)
         assertNotNull(result)
-        assertTrue(result!!.text.contains("android:malicious=\"Injected\\u0000Control\""))
+        assertTrue(result!!.text.contains("android:malicious=\"\\u001b[31mInjected\\u001b[0m\\u0000Control\""))
     }
 
     @Test

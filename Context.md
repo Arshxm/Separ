@@ -126,7 +126,7 @@ rule Android_Example_Loader
 ```yaml
 schema_version: 1
 id: perm-overlay-accessibility
-title: Overlay permission and accessibility service declared
+title: Can draw over other apps and read the screen
 severity: suspicious
 confidence: medium
 cwe: null
@@ -137,7 +137,7 @@ when:
     - components_any:
         - type: service
           permission: "android.permission.BIND_ACCESSIBILITY_SERVICE"
-explanation: The application declares the system overlay permission and registers a service binding to the Android Accessibility Service. This combination is a pattern associated with drawing overlay windows on top of target applications while intercepting or injecting user interface interactions.
+explanation: This app can show content on top of other apps. It also declares an accessibility service, which can see what is on screen. Some assistive apps need both. The same pair is a pattern associated with some banking malware that captures what people type. This is a reason to look, not a conclusion.
 references:
   - "https://attack.mitre.org/techniques/T1417/002/"
   - "https://attack.mitre.org/techniques/T1453/"
@@ -234,8 +234,8 @@ Design brief decisions in `DESIGN.md` (adjust if you disagree): seed color #2F6B
    - *Step 1 (Foundations & Models): Done.*
    - *Step 2 (Resilient Extraction): Done.*
    - *Step 3 (Manifest Model & Signing): Done.*
-   - *Step 4 (YAML Rule Engine): Next.*
-   - *Step 5 (Report & CLI Orchestrator): Pending.*
+   - *Step 4 (YAML Rule Engine): Done.*
+   - *Step 5 (Report & CLI Orchestrator): Done.*
 2. **M2: YARA integration**: scan extracted DEX/assets/.so via YARA; unify findings; build test corpus and regression tests.
 3. **M3: Public repo**: README, CONTRIBUTING.md, PR/issue templates, rule-validation CI workflow, 10 to 20 high-quality seed rules written from own analyses.
 4. **M4: Android app**: Compose UI (per `DESIGN.md`) wrapping `core`; installed-app scan mode first, then APK picker.

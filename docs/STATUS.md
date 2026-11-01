@@ -6,9 +6,9 @@ This is a living status document tracking the current progress of `Separ`. It is
 
 ## Current Milestone & Step
 
-- **Milestone:** **M1: CLI Prototype**
-- **Current Step:** **Step 4: YAML Rule Engine (9 Seed Rules & Evaluation) (Done)**
-- **Next Step:** **Step 5: Scan Orchestrator, CLI Integration & End-to-End Reporting**
+- **Milestone:** **M1: CLI Prototype (Completed)**
+- **Current Step:** **Step 5: Scan Orchestrator, CLI Integration & End-to-End Reporting (Done)**
+- **Next Milestone:** **M2: YARA Integration (DEX / Native / Assets Scanner & Corpus Tests)**
 
 ---
 
@@ -17,7 +17,7 @@ This is a living status document tracking the current progress of `Separ`. It is
 ### Step 1: Foundations, Finding Model, and Public Contracts
 - Configured Gradle multi-project setup with `:core` (pure Kotlin/JVM) and `:cli` (Clikt). Excluded `:app` from M1 builds.
 - Refactored project name to `Separ` and base package to `io.github.arshxm.separ` across all modules (ADR 0002).
-- Confirmed code license as **Apache-2.0** (ADR 0003).
+- Confirmed code license as **Apache-2.0** (ADR 0003). `LICENSE` file committed at repository root.
 - Implemented core domain models: `Finding`, `Source`, `Severity`, `Confidence` (ADR 0004).
 - Established public JSON serialization contract via `SeparJson.compact` (machine contract: single-line, `encodeDefaults = true`, `ignoreUnknownKeys = true`) and `SeparJson.pretty` (human terminal display) with automated test verification for all fields (ADR 0006).
 
@@ -39,6 +39,7 @@ This is a living status document tracking the current progress of `Separ`. It is
 - Verified `apksig:8.11.1` behavior on tampered APKs: confirms that even when cryptographic verification fails due to payload tampering, signer blocks (`v3SchemeSigners`, `v2SchemeSigners`, `v1SchemeSigners`) and X.509 certificates are successfully extracted.
 - Built structured manifest parser (`ManifestParser`) using ARSCLib:
   - Extracted package, `versionName`, `versionCode`, `minSdkVersion`, `targetSdkVersion`, `permissions`, `applicationFlags` (`debuggable`, `allowBackup`, `usesCleartextTraffic`), and components (`activity`, `activity-alias`, `service`, `receiver`, `provider`).
+  - Added direct extraction and unit tests for `<provider>` `android:readPermission` and `android:writePermission`.
   - Implemented relative component name resolution (`.MainActivity` -> `com.example.app.MainActivity`).
   - Modeled `explicitExported` and computed `effectiveExported` with launcher activity detection.
   - Added Android platform default exported resolution rules for `<provider>` (API <= 16 defaults to true; API 17+ defaults to false, intent filters do not alter provider default) and `<activity-alias>` (presence of intent filters defaults to true, absence to false) citing Android documentation (ADR 0010).
@@ -52,66 +53,69 @@ This is a living status document tracking the current progress of `Separ`. It is
   - Detected debug certificates matching `CN=Android Debug, O=Android, C=US` (ADR 0012).
 
 ### Step 4: YAML Rule Engine, Manifest Synthesis, & Evidence Sanitization
-- Implemented `EvidenceSanitizer` in `core/util`:
-  - Strips ANSI terminal escape sequences (`\u001B\[[0-?]*[ -/]*[@-~]`).
-  - Escapes unprintable ASCII and C1 control characters (`\u0000..\u001F`, `\u007F..\u009F`) to prevent terminal injection and log spoofing.
+- Implemented `EvidenceSanitizer` in `core/util` (ADR 0014):
+  - Escapes ESC bytes as `\u001b` while preserving visible sequence context (never silently stripping).
+  - Escapes C0/C1 control characters (`\u0000..\u001F`, `\u007F..\u009F`), zero-width marks (`\u200B..\u200F`), bidi isolates (`\u2066..\u2069`), bidi embeddings/overrides (`\u202A..\u202E`, including RLO), line/paragraph separators (`\u2028`, `\u2029`), and BOM (`\uFEFF`) as `\uXXXX`.
+  - Leaves literal backslash-u input text intact.
 - Implemented canonical manifest text synthesizer (`ManifestTextFormatter`) in `core/manifest` (ADR 0014):
   - Prepends `<!-- Reconstructed AndroidManifest.xml (Separ Manifest Synthesizer v1) -->`.
-  - Decoupled from fragile binary chunk header line numbers: computes deterministic 1-based line numbers directly in the synthesized text (`ManifestLineNumbers`).
+  - Maps 1-based line numbers directly to the synthesized XML lines where the attributes/components are written.
   - Reconstructs unmodeled tags and attributes from ARSCLib's DOM so no manifest data is lost.
   - Formats unresolved resource references as `@0x%08x` without extraneous escaping.
   - Location convention: Formats evidence locations as `AndroidManifest.xml:<line>` (no "L" prefix) with zero new JSON fields on `Finding`.
-- Added `ScanReport` model in `core/model/ScanReport.kt` holding `findings: List<Finding>` and nullable `synthesizedManifest: String?`. `ParsedManifest` remains lightweight and producible from Android `PackageManager`.
-- Implemented safe YAML rule loader (`YamlRuleLoader`) using `kaml` (ADR 0013):
-  - Enforced `schema_version: 1`, lowercase `severity: info | suspicious | malicious`, and lowercase `confidence: low | medium | high`.
-  - Strict validation: Rejects unknown keys, duplicate keys, anchors and aliases (`AnchorsAndAliases.Forbidden`), and caps rule file size to 128 KB.
-  - Enforced single root combinator `when: { all: [...] }` or `when: { any: [...] }` containing a list of single-key condition objects.
-  - Validated that `application` flags accept only `true` in v1 (rejecting `false` with an error naming file and field).
-- Authored the 9 seed YAML rules in `rules/yaml/`:
-  1. `perm-overlay-accessibility.yaml` (suspicious/medium)
-  2. `perm-sms-notification-listener.yaml` (suspicious/medium)
-  3. `perm-install-query.yaml` (info/medium)
-  4. `sign-debug-cert.yaml` (info/high)
-  5. `vuln-debuggable.yaml` (info/high)
-  6. `vuln-allow-backup.yaml` (info/high)
-  7. `vuln-cleartext-traffic.yaml` (info/high)
-  8. `vuln-exported-component-no-permission.yaml` (info/high)
-  9. `vuln-low-target-sdk.yaml` (info/medium)
+- Authored the 9 seed YAML rules in `rules/yaml/` rewritten in calm Level-1 voice per DESIGN.md section 9:
+  1. `perm-overlay-accessibility.yaml` (suspicious/medium): "Can draw over other apps and read the screen"
+  2. `perm-sms-notification-listener.yaml` (suspicious/medium): "Can read text messages and see incoming notifications"
+  3. `perm-install-query.yaml` (info/medium): "Can install new apps and see all installed apps"
+  4. `sign-debug-cert.yaml` (info/high): "Signed with a test certificate"
+  5. `vuln-debuggable.yaml` (info/high): "App has debugging turned on"
+  6. `vuln-allow-backup.yaml` (info/high): "App data backup is enabled"
+  7. `vuln-cleartext-traffic.yaml` (info/high): "Unencrypted network traffic is allowed"
+  8. `vuln-exported-component-no-permission.yaml` (info/high): "Component open to other apps without a permission"
+  9. `vuln-low-target-sdk.yaml` (info/medium): "Built for an older version of Android"
 - Implemented `RuleEvaluator` in `core/rules`:
   - Granularity: Component rules produce one `Finding` per matching component; other rules produce one per rule.
+  - Component evidence explicitly states whether exported was explicit or implied by an intent filter or platform default.
   - `permission: none` semantics: For `<provider>`, requires absence of `permission`, `readPermission`, and `writePermission`. For other components, requires absence of `permission`.
   - `exclude_launcher: true`: Skips components declaring `MAIN` + `LAUNCHER` intent filters.
-  - Target SDK resolution: If absent, defaults to `minSdkVersion`, or `1` if both are absent, following Android platform specifications and matching `less_than: 28`.
-  - Error containment: If manifest is null or malformed, manifest-dependent rules are skipped without error, and `sign-debug-cert` still evaluates.
-- Unit test suite: **81 tests passing across 10 test suites with 0 failures and 0 errors.**
+  - Target SDK resolution: If absent, defaults to `minSdkVersion`, or `1` if both are absent, evaluating `vuln-low-target-sdk` with evidence noting default resolution.
+  - Error containment: If manifest is null or malformed, manifest-dependent rules are skipped cleanly, and signature rules (`sign-debug-cert`) evaluate normally.
+- Built `RuleLintTest` in `core/rules` enforcing: title length under 60 characters, no forbidden/alarmist words (`critical`, `danger`, `safe`, `clean`, `infected`, `delete immediately`, `!`), no imperative fix words (`set`, `remove`, `disable`, `require`) in `perm-*` or `sign-*` rules, and suspicious rules ending with "This is a reason to look, not a conclusion."
+
+### Step 5: Scan Orchestrator, CLI Integration, & End-to-End Reporting
+- Built core analysis orchestrator `ScanPipeline` in `core/pipeline` (ADR 0016):
+  - `ApkSource` abstraction supporting files, byte arrays, and future Android Content URIs.
+  - Real scan stages (`EXTRACT`, `MANIFEST`, `SIGNING`, `RULES`) notifying an optional stage callback.
+  - Maps archive extraction anomalies to `Source.HEURISTIC` findings (ADR 0015):
+    - `archive-path-traversal` (suspicious/high)
+    - `archive-compression-ratio` (info/low)
+    - `archive-fake-encryption` (suspicious/medium)
+    - `archive-duplicate-entry` (suspicious/medium)
+    - `archive-header-mismatch` (info/medium)
+    - `signature-unreadable` (info/medium)
+  - Throws `UnreadableArchiveException` on non-ZIP input.
+  - Computes lowercase SHA-256 hash across APK bytes.
+  - Orders findings deterministically: Severity (`MALICIOUS`, `SUSPICIOUS`, `INFO`), then Confidence (`HIGH`, `MEDIUM`, `LOW`), then location, then rule id (ADR 0016).
+- Built CLI application (`separ`) in `cli` using Clikt:
+  - Options: `--format text|json` (default: text), `--pretty` (allowed only with json), `--dump-manifest` (mutually exclusive with `--format`/`--pretty`), `--rules <dir>`.
+  - Bundled YAML rules packaged into CLI jar resources via `processResources` Gradle task (`copyRules`).
+  - Exit codes: `0` (scan completed regardless of findings), `1` (scan could not complete: unreadable input, invalid rule file, missing manifest for `--dump-manifest`), `2` (usage error). Findings never alter the exit code.
+  - Terminal text renderer: Clean header (file name, SHA-256, package, version); findings grouped by Malicious / Suspicious / Info; truncated evidence in text mode (full in JSON); honest uncertainty footer: "Severity describes the rule, not the app."; empty state disclaimer: "No rules matched. This does not mean the app is safe. Packed or encrypted code can hide from static rules."
+  - Sanitization: All terminal stdout/stderr sanitized via `EvidenceSanitizer`.
+- Automated test suite: **107 tests passing across 13 test suites with 0 failures, 0 errors, and 0 skipped.**
+  - `SeparCliTest`: 7 tests (golden JSON matching with LF line endings, byte-identical repeat runs for text and json, hostile character sanitization in text and dump-manifest, component line N alignment, exit codes 0/1/2, text layout and honest empty state, sample multi-rule report)
   - `ResilientZipExtractorTest`: 10 tests
   - `ArscLibBehaviorTest`: 5 tests
-  - `ManifestParserTest`: 8 tests
+  - `ManifestParserTest`: 9 tests (includes direct provider read/write permission extraction)
   - `ManifestTextFormatterTest`: 5 tests
   - `FindingTest`: 5 tests
-  - `RuleEvaluatorTest`: 23 tests (matching and non-matching fixtures for all 9 rules, component granularity, launcher exclusion, provider read/write permissions, absent target SDK, and null/malformed manifest error containment)
-  - `YamlRuleLoaderTest`: 9 tests (seed rules loading, strictMode unknown keys, duplicate keys, anchors/aliases, size cap, invalid severity, application false rejection, schema_version 2 rejection, multi-key item rejection)
+  - `ScanPipelineTest`: 7 tests (stage execution, anomaly mapping, null-manifest path with sign-debug-cert and anomaly findings, unreadable archive, JSON serialization, numeric line number ordering)
+  - `RuleEvaluatorTest`: 25 tests (includes multi-part evidence location on line of first part, unverified signature note)
+  - `RuleLintTest`: 2 tests (includes banned phrases lint check for 'anyone can' and 'publicly known')
+  - `YamlRuleLoaderTest`: 9 tests
   - `ApkSigBehaviorTest`: 4 tests
-  - `SignatureInspectorTest`: 7 tests
-  - `EvidenceSanitizerTest`: 5 tests
-
----
-
-## What Is Next: Step 5
-
-1. **Implement `core` scan orchestrator (`ScanPipeline`):**
-   - Accept an APK file, run `ResilientZipExtractor`, decode manifest with `ManifestParser`, synthesize manifest text with `ManifestTextFormatter`, inspect signatures with `SignatureInspector`, load rules with `YamlRuleLoader`, and evaluate with `RuleEvaluator`.
-   - Flow archive extraction anomalies into `ScanReport` as `Source.HEURISTIC` findings per ADR 0015.
-2. **CLI Integration (`cli`):**
-   - Implement `separ <path-to-apk>` CLI command with options:
-     - `--format text` (human terminal display)
-     - `--format json` (machine-readable single-line JSON via `SeparJson.compact`)
-     - `--pretty` (formatted multi-line JSON via `SeparJson.pretty`)
-     - `--dump-manifest` (prints synthesized manifest text)
-   - Ensure CLI terminal renderer applies `EvidenceSanitizer`.
-3. **End-to-end integration tests:**
-   - Scan synthetic test APKs end-to-end and assert CLI stdout output and JSON contracts.
-4. **Update docs and stop for user review.**
+  - `SignatureInspectorTest`: 9 tests (includes missing manifest fallback, unverified status with v2/v3 not NOT_PRESENT, corrupted RSA cert entry handling)
+  - `EvidenceSanitizerTest`: 10 tests
 
 ---
 
@@ -123,20 +127,22 @@ This is a living status document tracking the current progress of `Separ`. It is
    - [ ] `sign-debug-cert`: Needs verified reference mapping for debug signing key exposure (currently empty `references: []`).
    - [ ] `vuln-low-target-sdk`: Needs verified reference mapping for legacy targetSdk platform risks (currently empty `references: []`).
 3. **Known-Good-Certificate Comparison Rule:** Deferred to a later milestone (requires external certificate trust store / hash data file).
-4. **Default Compression Ratio:** Empirically calibrate default compression ratio threshold once benign APK folder is provided.
+4. **Default Compression Ratio:** 100:1 non-fatal tag, recalibrate in M2.
 5. **YARA Engine (M2/M4):** YARA-X via Rust/JNI bridge vs alternative engine.
 6. **Activity Log (M7):** Baseline methodology and sampling intervals.
-5. **Activity Log (M7):** Baseline methodology and sampling intervals.
+7. **SignerConfig Builder Deprecations (TODO):** Address `ApkSigner.SignerConfig.Builder` deprecation warnings in `ApkSigBehaviorTest` and `SignatureInspectorTest`.
+8. **App Module Package (TODO):** `app/` still uses the template package `com.not.separ` and contains `ExampleUnitTest.kt`; must migrate to `io.github.arshxm.separ` before M4.
 
 ---
 
 ## Before the Repo Goes Public (M3 Checklist)
 
 Before making the repository public or publishing to a public remote, complete each of the following:
-- [ ] Publish from a fresh repo (or rewrite history) before the repo goes public, because the initial commit (0ebe874) exposes a personal email address and tracked build/.idea artifacts.
-- [ ] Ensure all commits use the GitHub noreply email address (`arshxm@users.noreply.github.com`).
-- [ ] Review `Context.md`, `DESIGN.md`, and `docs/` for any personal or private references.
-- [ ] Confirm the rule license is decided and `LICENSE` is present in the repository root.
+- [x] Publish from a fresh repo (single root commit 8468489 created; history clean).
+- [x] Ensure all commits use the GitHub noreply email address (`arshxm@users.noreply.github.com`).
+- [x] Apache-2.0 `LICENSE` file committed to repository root.
+- [x] Context.md and DESIGN.md stay public (decided by developer).
+- [ ] Confirm the rule license is decided.
 - [ ] Re-run the `./gradlew checkForbiddenFiles` check across the whole commit history.
 
 ---
@@ -144,6 +150,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `./gradlew test` to verify all 39 existing tests pass cleanly.
-3. Read `docs/STATUS.md` and review the proposals for Step 4 syntax and evidence.
-4. Await developer approval before implementing the Step 4 evaluator.
+2. Run `./gradlew test` to verify all 107 existing tests pass cleanly.
+3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015 & ADR 0016).
+4. Await developer approval before proceeding to Milestone 2 (M2: YARA Integration).

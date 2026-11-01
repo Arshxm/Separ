@@ -227,6 +227,17 @@ This document records the architectural and design decisions for `Separ`, their 
 - **Consequences:**
   - Analysts receive complete signing details and certificate fingerprints even on tampered, repacked, or corrupted APKs.
 
+### Addendum: Unverified Certificate Fallback (Missing Manifest / Extraction Failure)
+- **Context & Purpose:**
+  Triage tools frequently encounter damaged, packed, or partial APKs that lack a valid `AndroidManifest.xml` or have non-standard archive layouts. When Google's `ApkVerifier.verify()` fails on such archives (e.g. throwing `ApkFormatException: Missing AndroidManifest.xml`), aborting signature analysis would discard valuable threat intelligence (such as debug/test signing certificates).
+- **Mechanism:**
+  `SignatureInspector` falls back to extracting raw X.509 certificate data directly from archive entries (`META-INF/*.RSA`, `META-INF/*.DSA`, `META-INF/*.EC`) using standard Java `CertificateFactory.getInstance("X.509")`. Entries are read directly from `core/extract`'s already-extracted entries (falling back to resilient extraction or `ZipFile` if unsupplied), allowing certificate extraction on archives with corrupted central directories or fake encryption.
+- **Unverified Status & Constraints:**
+  - Because cryptographic whole-file verification did not succeed, `isVerified` is strictly set to `false`.
+  - Scheme presence for v2 and v3 cannot be proven negative without whole-file verification; therefore, `v2Status` and `v3Status` are physically inspected (reporting `PRESENT` if corresponding signing blocks exist, otherwise `NOT_CHECKED`, never `NOT_PRESENT`). `v4Status` remains `NOT_CHECKED`. `v1Status` reports `PRESENT` only if a `META-INF/*.SF` entry exists per Step 3 physical check.
+  - When parsing individual certificate entries, exceptions are caught per-entry and recorded as warnings naming the specific entry, preventing malformed certificate files from halting analysis.
+  - Findings that trigger on fallback or unverified signatures (e.g. `sign-debug-cert`) explicitly append `[signature not verified]` to their evidence text without adding new finding fields.
+
 ---
 
 ## ADR 0013: YAML Rule Engine Schema, Condition Syntax, and Evaluation Semantics
@@ -272,13 +283,17 @@ This document records the architectural and design decisions for `Separ`, their 
   - Synthesize canonical XML text (`ManifestTextFormatter`) from the parsed XML DOM (`ResXmlDocument`):
     - Prepend line 1 marker: `<!-- Reconstructed AndroidManifest.xml (Separ Manifest Synthesizer v1) -->`.
     - Decouple from binary chunk headers: All line numbers (`AndroidManifest.xml:<line>`) are 1-based indices pointing directly into this synthesized text.
-    - Location convention: Always formatted as `path:line` (e.g. `AndroidManifest.xml:42`, no "L" prefix), preserving public `Finding` JSON compatibility.
+    - Location convention: Always formatted as `path:line` (e.g. `AndroidManifest.xml:42`, no "L" prefix), preserving public `Finding` JSON compatibility. When a finding has several evidence parts, its location is the line of the first part.
     - Retain unmodeled attributes and elements (walking entire DOM).
     - Format unresolved resource references as `@0x%08x` without extraneous escaping.
   - Placement:
     - `synthesizedManifest: String?` is stored on `ScanReport` (nullable), NOT on `ParsedManifest`. `ParsedManifest` remains lightweight and producible from Android framework `PackageManager`.
+  - Component Opening Line Formatting (Decision B):
+    - `ManifestTextFormatter` formats `android:name` on the same line as the opening element tag (e.g. `<activity android:name="..."` with remaining attributes on subsequent indented lines).
+    - Component finding locations point to this opening-tag line (1-based line number), ensuring the line referenced directly contains both the component tag name and the component name.
   - Evidence and Console Sanitization:
-    - Implement `EvidenceSanitizer` stripping ANSI escape sequences (`\u001B\[[0-?]*[ -/]*[@-~]`) and escaping unprintable control characters (`\u0000..\u001F`, `\u007F..\u009F`).
+    - Implement `EvidenceSanitizer` escaping the ESC byte as `\u001b` (leaving the rest of escape sequences visible), unprintable control characters, bidi overrides (U+202A..U+202E), bidi isolates (U+2066..U+2069), and invisible format characters (U+200B..U+200F, U+2028, U+2029, U+FEFF) as `\uXXXX`.
+    - Literal backslash-u text in input is left as is.
     - Applied during manifest synthesis, finding evidence generation, and CLI console output rendering.
 - **Consequences:**
   - Prevents terminal injection attacks, guarantees line numbers match displayed text 1:1, and maintains strict separation between parser models and view synthesis.
@@ -287,32 +302,71 @@ This document records the architectural and design decisions for `Separ`, their 
 
 ## ADR 0015: Mapping Extraction Anomalies to Findings
 
-- **Date:** 2026-10-30
-- **Status:** Accepted (To be implemented in Step 5 Scan Orchestrator)
+- **Date:** 2026-10-30 (Updated 2026-11-01)
+- **Status:** Accepted
 - **Context:**
   `ResilientZipExtractor` collects archive-level abnormalities as structured instances of `ExtractionAnomaly` on `ExtractedArchive`. In Step 5, these anomalies must flow into `ScanReport` as `Source.HEURISTIC` findings without halting analysis.
 - **Decision:**
-  Map extraction anomalies to findings with plain-language titles and calibrated severity/confidence ratings:
-  1. `anomaly-fake-encryption`:
-     - **Title:** "Fake encryption flag on archive entry"
-     - **Severity:** `Severity.SUSPICIOUS`, **Confidence:** `Confidence.HIGH`
-     - **Explanation:** ZIP entry has the encryption bit (bit 0) set in flags, but data is stored uncompressed and unencrypted. Commonly used by packers/protectors to deter standard unpackers.
-  2. `anomaly-header-mismatch`:
-     - **Title:** "Archive header mismatch"
-     - **Severity:** `Severity.SUSPICIOUS`, **Confidence:** `Confidence.MEDIUM`
-     - **Explanation:** Entry metadata in the Central Directory header differs from the Local File Header (e.g. CRC32, compressed size, or filename). May indicate tampering or archive corruption.
-  3. `anomaly-duplicate-entry`:
-     - **Title:** "Duplicate archive entry names"
-     - **Severity:** `Severity.SUSPICIOUS`, **Confidence:** `Confidence.MEDIUM`
-     - **Explanation:** The archive contains multiple entries sharing the identical relative path. Different extraction utilities and Android runtime versions may resolve different payloads.
-  4. `anomaly-path-traversal`:
+  Map extraction anomalies and signature parsing failures to findings with plain-language titles, sanitized locations, and calm Level-1 explanations:
+  1. `archive-path-traversal`:
      - **Title:** "Path traversal in archive entry name"
      - **Severity:** `Severity.SUSPICIOUS`, **Confidence:** `Confidence.HIGH`
-     - **Explanation:** Archive entry path contains directory traversal sequences (`../`), posing Zip Slip risks to unhardened extraction tools.
-  5. `anomaly-compression-bomb`:
+     - **Location:** Sanitized raw entry name
+     - **Explanation:** An entry in this archive contains directory traversal characters. Standard extractors may write files outside the target directory if they do not check entry paths. This is a reason to look, not a conclusion.
+  2. `archive-compression-ratio`:
      - **Title:** "High compression ratio on archive entry"
      - **Severity:** `Severity.INFO`, **Confidence:** `Confidence.LOW`
-     - **Explanation:** Decompressed entry exceeds standard compression ratio thresholds; highlighted to surface potential decompression bomb risks without blocking analysis.
+     - **Location:** Sanitized entry name
+     - **Explanation:** This entry expands to much more than its compressed size. Some files compress well naturally, and unusually high ratios can also appear in archive bombs designed to use up storage. This is a reason to look, not a conclusion.
+  3. `archive-fake-encryption`:
+     - **Title:** "Fake encryption flag on archive entry"
+     - **Severity:** `Severity.SUSPICIOUS`, **Confidence:** `Confidence.MEDIUM`
+     - **Location:** Sanitized entry name
+     - **Explanation:** An entry in this archive has its encryption flag turned on, but the file is stored without encryption. Some packers do this to prevent standard analysis tools from reading the archive. This is a reason to look, not a conclusion.
+  4. `archive-duplicate-entry`:
+     - **Title:** "Duplicate archive entry name"
+     - **Severity:** `Severity.SUSPICIOUS`, **Confidence:** `Confidence.MEDIUM`
+     - **Location:** Sanitized entry name
+     - **Explanation:** This archive contains more than one file with the same name. Different tools and Android versions may read different copies of the file. This is a reason to look, not a conclusion.
+  5. `archive-header-mismatch`:
+     - **Title:** "Archive header mismatch"
+     - **Severity:** `Severity.INFO`, **Confidence:** `Confidence.MEDIUM`
+     - **Location:** Sanitized entry name
+     - **Explanation:** The header records for this entry differ between the central directory and the local file header. This can happen when an archive is damaged or when an entry is altered.
+  6. `signature-unreadable`:
+     - **Title:** "Signing information could not be read"
+     - **Severity:** `Severity.INFO`, **Confidence:** `Confidence.MEDIUM`
+     - **Location:** `META-INF/`
+     - **Explanation:** The signature data could not be parsed completely. The signing block or certificate records in this file may be damaged, missing, or malformed.
+  Keep `manifest-malformed` as defined in ADR 0011 (`Severity.SUSPICIOUS`, `Confidence.MEDIUM`).
 - **Consequences:**
-  - Unifies archive anomaly reporting under the public `Finding` schema while maintaining honest, non-alarmist descriptions.
+  - Surfaces packing, spoofing, and corruption tricks as transparent, non-fatal heuristic findings with sanitized locations.
+
+---
+
+## ADR 0016: ScanReport Public JSON Contract, Deterministic Finding Order, and CLI Interface
+
+- **Date:** 2026-11-01
+- **Status:** Accepted
+- **Context:**
+  A uniform pipeline output model and machine-readable JSON schema are required across the CLI (`separ`) and future Android UI (M4). Terminal output and exit codes must adhere to strict predictability and UNIX conventions.
+- **Decision:**
+  - Public JSON Schema Contract (`SeparJson.compact`):
+    `{ "reportVersion": 1, "toolVersion": "0.1.0", "apk": { "fileName", "sizeBytes", "sha256" }, "findings": [...] }`
+    - CamelCase property names, no timestamps, no absolute host file paths.
+    - `synthesizedManifest` and `parsedManifest` reside on `ScanReport` but are marked `@Transient`, completely excluded from the JSON contract.
+  - Deterministic Finding Order:
+    - Findings are sorted deterministically: `Severity` (`MALICIOUS`, `SUSPICIOUS`, `INFO`), then `Confidence` (`HIGH`, `MEDIUM`, `LOW`), then `location` (ascending), then rule `id` (ascending).
+    - Explicitly documented as an analyst reading order, not a score or risk grade.
+  - CLI Interface (`separ <apk>`):
+    - Arguments and Options: `--format text|json` (default: text), `--pretty` (allowed only with `--format json`; usage error otherwise), `--dump-manifest` (mutually exclusive with `--format`/`--pretty`), `--rules <dir>`.
+    - Bundled Rules: Embedded in CLI jar via Gradle `processResources`. Custom `--rules <dir>` completely overrides bundled rules. Invalid rule definitions abort with exit code 1 naming file and field.
+    - Exit Codes:
+      - `0`: Scan completed cleanly regardless of findings count or severity. Findings never change the exit code.
+      - `1`: Scan could not complete (unreadable file, not-a-ZIP input, rule load error, or missing manifest for `--dump-manifest`).
+      - `2`: Usage error (invalid flag combinations, unrecognized options, missing apk argument).
+    - Terminal Rendering: Header with file name, SHA-256, package, and version; findings grouped by Malicious / Suspicious / Info; truncated evidence in text mode (complete in JSON); footer: "Severity describes the rule, not the app."; zero findings prints honest disclaimer: "No rules matched. This does not mean the app is safe. Packed or encrypted code can hide from static rules."
+    - Sanitization: All terminal stdout/stderr passes through `EvidenceSanitizer`.
+- **Consequences:**
+  - Public JSON contract is guaranteed for external tooling; CLI behavior is robust and script-friendly.
 

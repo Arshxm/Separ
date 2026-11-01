@@ -152,7 +152,6 @@ class SignatureInspectorTest {
         createSignedApk(apk, v1Enabled = true, v2Enabled = false, v3Enabled = false)
 
         val info = SignatureInspector.inspect(apk)
-        println("[DEBUG tampered] v1=${info.v1Status}, v2=${info.v2Status}, v3=${info.v3Status}, unreadable=${info.isUnreadable}, errors=${info.errors}")
 
         assertEquals(SignatureSchemeStatus.PRESENT, info.v1Status)
         assertEquals(SignatureSchemeStatus.NOT_PRESENT, info.v2Status)
@@ -238,6 +237,55 @@ class SignatureInspectorTest {
         assertEquals(SignatureSchemeStatus.NOT_PRESENT, info.v1Status)
         assertEquals(SignatureSchemeStatus.NOT_CHECKED, info.v4Status)
         assertFalse(info.errors.isEmpty())
+    }
+
+    @Test
+    fun `test signed APK with AndroidManifest removed detects debug cert with unverified status and v2 v3 not reported as NOT_PRESENT`(@TempDir tempDir: Path) {
+        val fullApk = tempDir.resolve("full_signed.apk").toFile()
+        createSignedApk(fullApk, v1Enabled = true, v2Enabled = true, v3Enabled = true)
+
+        // Extract all entries except AndroidManifest.xml and package into a new APK
+        val extracted = ResilientZipExtractor.extract(fullApk)
+        val entriesWithoutManifest = extracted.entries
+            .filter { it.name != "AndroidManifest.xml" }
+            .map { it.name to it.data }
+        val noManifestApk = tempDir.resolve("no_manifest.apk").toFile()
+        noManifestApk.writeBytes(ZipFixtureBuilder.createStandardZip(entriesWithoutManifest))
+
+        val info = SignatureInspector.inspect(noManifestApk)
+
+        assertTrue(info.hasDebugCertificate, "Debug certificate must be detected via fallback")
+        assertFalse(info.isVerified, "isVerified must be false when fallback is used")
+        assertNotEquals(SignatureSchemeStatus.NOT_PRESENT, info.v2Status, "v2Status must not be NOT_PRESENT")
+        assertNotEquals(SignatureSchemeStatus.NOT_PRESENT, info.v3Status, "v3Status must not be NOT_PRESENT")
+        assertEquals(SignatureSchemeStatus.NOT_CHECKED, info.v4Status, "v4Status must be NOT_CHECKED")
+        assertFalse(info.certificates.isEmpty(), "Must have extracted certificates")
+        val cert = info.certificates.first()
+        assertTrue(cert.isDebugCertificate)
+        assertTrue(cert.subject.contains("CN=Android Debug"))
+    }
+
+    @Test
+    fun `test archive with corrupted META-INF RSA entry produces unreadable or empty certificates without escaping`(@TempDir tempDir: Path) {
+        val badRsaApk = tempDir.resolve("bad_rsa.apk").toFile()
+        val zipBytes = ZipFixtureBuilder.createStandardZip(
+            listOf(
+                "classes.dex" to "sample dex".toByteArray(),
+                "META-INF/CERT.SF" to "Signature-Version: 1.0\r\n".toByteArray(),
+                "META-INF/CERT.RSA" to "corrupted not a valid pkcs7 or x509 cert".toByteArray()
+            )
+        )
+        badRsaApk.writeBytes(zipBytes)
+
+        val info = SignatureInspector.inspect(badRsaApk)
+
+        assertFalse(info.isVerified, "Must not be verified")
+        assertTrue(info.certificates.isEmpty(), "Must have no valid certificates")
+        assertTrue(info.isUnreadable, "Result must be marked unreadable when cert cannot be parsed")
+        assertTrue(info.warnings.any { it.contains("META-INF/CERT.RSA") }, "Must record warning naming the failed entry")
+        assertNotEquals(SignatureSchemeStatus.NOT_PRESENT, info.v2Status, "v2Status must not be NOT_PRESENT")
+        assertNotEquals(SignatureSchemeStatus.NOT_PRESENT, info.v3Status, "v3Status must not be NOT_PRESENT")
+        assertEquals(SignatureSchemeStatus.NOT_CHECKED, info.v4Status)
     }
 
     private fun apkFileWrite(file: File, bytes: ByteArray) {

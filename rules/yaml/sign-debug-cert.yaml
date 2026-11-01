@@ -1,6 +1,6 @@
 schema_version: 1
 id: sign-debug-cert
-title: Signed with a known Android debug certificate
+title: Signed with a test certificate
 severity: info
 confidence: high
 cwe: null
@@ -8,5 +8,7 @@ when:
   all:
     - signing:
         debug_certificate: true
-explanation: The application is signed with a publicly available Android debug certificate. Debug keystores use well-known public keys and shared default passwords, and are intended solely for local development and testing.
+explanation: This app is signed with a debug certificate. Development tools create this kind of certificate automatically for test builds. Released apps are normally signed with a private release key. A debug certificate can mean a test build or a modified copy of an app.
 references: []
+
+

@@ -9,6 +9,28 @@ java {
     }
 }
 
+val generateVersionFile = tasks.register("generateVersionFile") {
+    val ver = rootProject.findProperty("version")?.toString()
+        ?.takeIf { it.isNotEmpty() && it != "unspecified" }
+        ?: "0.1.0"
+    val outDir = layout.buildDirectory.dir("generated/resources/separ")
+    inputs.property("version", ver)
+    outputs.dir(outDir)
+    doLast {
+        val f = outDir.get().file("separ-version.txt").asFile
+        f.parentFile.mkdirs()
+        f.writeText(ver)
+    }
+}
+
+sourceSets.main {
+    resources.srcDir(layout.buildDirectory.dir("generated/resources/separ"))
+}
+
+tasks.processResources {
+    dependsOn(generateVersionFile)
+}
+
 dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kaml)

@@ -1,6 +1,6 @@
 schema_version: 1
 id: perm-install-query
-title: Package install permission and query-all access declared
+title: Can install new apps and see all installed apps
 severity: info
 confidence: medium
 cwe: null
@@ -9,5 +9,5 @@ when:
     - permissions_all:
         - android.permission.REQUEST_INSTALL_PACKAGES
         - android.permission.QUERY_ALL_PACKAGES
-explanation: The application requests permission to install unknown packages alongside broad visibility into all installed applications on the device. While legitimate application stores require these capabilities, this combination also enables package discovery and software staging.
+explanation: This app can ask to install other apps on the device. It also requests to see the full list of apps you have installed. Alternative app stores and file managers commonly use these permissions. Other apps use them to discover installed software and offer extra downloads.
 references: []

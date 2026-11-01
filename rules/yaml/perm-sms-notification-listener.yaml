@@ -1,6 +1,6 @@
 schema_version: 1
 id: perm-sms-notification-listener
-title: SMS permission and notification listener service declared
+title: Can read text messages and see incoming notifications
 severity: suspicious
 confidence: medium
 cwe: null
@@ -12,7 +12,7 @@ when:
     - components_any:
         - type: service
           permission: android.permission.BIND_NOTIFICATION_LISTENER_SERVICE
-explanation: The application requests access to SMS messages and registers a service binding to the Notification Listener. This combination is a pattern associated with intercepting two-factor authentication codes and monitoring incoming notification alerts.
+explanation: This app can read text messages. It also declares a service that can read incoming notifications. Messaging apps and smartwatch companions commonly need these features. The same pair is a pattern associated with malware that steals one-time login codes. This is a reason to look, not a conclusion.
 references:
   - https://attack.mitre.org/techniques/T1412/
   - https://attack.mitre.org/techniques/T1517/

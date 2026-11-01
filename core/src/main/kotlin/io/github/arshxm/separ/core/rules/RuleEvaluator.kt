@@ -54,14 +54,33 @@ object RuleEvaluator {
         }
 
         if (componentResults.isNotEmpty()) {
+            val nonComponentResults = (if (isAll) results else results.filter { it.matches })
+                .filter { it !is ConditionResult.ComponentMatches }
+
+            val nonComponentEvidence = nonComponentResults
+                .mapNotNull { it.evidence }
+                .filter { it.isNotBlank() }
+
+            val firstNonComponentLoc = nonComponentResults.firstNotNullOfOrNull { it.location }
+
             val findings = mutableListOf<Finding>()
             for (cr in componentResults) {
                 for (match in cr.matchesList) {
-                    val location = if (match.line != null) {
+                    val componentLoc = if (match.line != null) {
                         "AndroidManifest.xml:${match.line}"
                     } else {
                         "AndroidManifest.xml"
                     }
+                    // When a finding has several evidence parts, its location is the line of the first part (ADR 0014).
+                    val location = if (nonComponentEvidence.isNotEmpty() && firstNonComponentLoc != null) {
+                        firstNonComponentLoc
+                    } else {
+                        componentLoc
+                    }
+                    val combinedEvidence = (nonComponentEvidence + match.evidence)
+                        .filter { it.isNotBlank() }
+                        .joinToString("\n")
+
                     findings.add(
                         Finding(
                             id = rule.id,
@@ -70,7 +89,7 @@ object RuleEvaluator {
                             severity = rule.resolvedSeverity,
                             confidence = rule.resolvedConfidence,
                             location = location,
-                            evidence = EvidenceSanitizer.sanitize(match.evidence),
+                            evidence = EvidenceSanitizer.sanitize(combinedEvidence),
                             explanation = rule.explanation,
                             references = rule.references
                         )
@@ -84,7 +103,8 @@ object RuleEvaluator {
         val passingResults = if (isAll) results else results.filter { it.matches }
         val combinedEvidence = passingResults
             .mapNotNull { it.evidence }
-            .joinToString("; ")
+            .filter { it.isNotBlank() }
+            .joinToString("\n")
             .ifEmpty { rule.title }
 
         val location = passingResults.firstNotNullOfOrNull { it.location } ?: "AndroidManifest.xml"
@@ -144,10 +164,11 @@ object RuleEvaluator {
                 val isDebug = signature?.hasDebugCertificate == true
                 val cert = signature?.certificates?.firstOrNull { it.isDebugCertificate }
                     ?: signature?.certificates?.firstOrNull()
+                val verificationNote = if (signature?.isVerified != true) " [signature not verified]" else ""
                 val evidence = if (isDebug && cert != null) {
-                    "Signed with debug certificate (Subject: ${cert.subject}, SHA-256: ${cert.sha256Fingerprint})"
+                    "Signed with debug certificate (Subject: ${cert.subject}, SHA-256: ${cert.sha256Fingerprint})$verificationNote"
                 } else if (isDebug) {
-                    "Signed with known Android debug certificate"
+                    "Signed with known Android debug certificate$verificationNote"
                 } else {
                     null
                 }
@@ -170,7 +191,7 @@ object RuleEvaluator {
             val firstLine = reqList.firstNotNullOfOrNull { lineNumbers?.permissionLines?.get(it) }
             val loc = if (firstLine != null) "AndroidManifest.xml:$firstLine" else "AndroidManifest.xml"
             val ev = if (hasAll) {
-                "Declared permissions: ${reqList.joinToString(", ")}"
+                reqList.joinToString("\n") { "<uses-permission android:name=\"$it\" />" }
             } else null
             return ConditionResult.Single(matches = hasAll, evidence = ev, location = loc)
         }
@@ -182,7 +203,7 @@ object RuleEvaluator {
             val firstLine = matchedPerms.firstNotNullOfOrNull { lineNumbers?.permissionLines?.get(it) }
             val loc = if (firstLine != null) "AndroidManifest.xml:$firstLine" else "AndroidManifest.xml"
             val ev = if (hasAny) {
-                "Declared permission: ${matchedPerms.joinToString(", ")}"
+                matchedPerms.joinToString("\n") { "<uses-permission android:name=\"$it\" />" }
             } else null
             return ConditionResult.Single(matches = hasAny, evidence = ev, location = loc)
         }
@@ -262,31 +283,35 @@ object RuleEvaluator {
                     if (matchesComponent(comp, pat)) {
                         val line = lineNumbers?.componentLines?.get(comp.name)
                         val typeTag = comp.type.name.lowercase().replace("_", "-")
-                        val ev = buildString {
+                        val tagText = buildString {
                             append("<$typeTag android:name=\"${comp.name}\"")
                             if (comp.explicitExported != null) {
                                 append(" android:exported=\"${comp.explicitExported}\"")
-                            } else {
-                                append(" effectiveExported=${comp.effectiveExported}")
                             }
                             if (comp.permission != null) {
                                 append(" android:permission=\"${comp.permission}\"")
-                            } else if (comp.type == ComponentType.PROVIDER) {
+                            }
+                            if (comp.type == ComponentType.PROVIDER) {
                                 if (comp.readPermission != null) append(" android:readPermission=\"${comp.readPermission}\"")
                                 if (comp.writePermission != null) append(" android:writePermission=\"${comp.writePermission}\"")
-                                if (comp.readPermission == null && comp.writePermission == null) {
-                                    append(" permission=none")
-                                }
-                            } else {
-                                append(" permission=none")
                             }
                             append(" />")
+                        }
+                        val note = if (pat.permission == "none") {
+                            when {
+                                comp.explicitExported != null -> "  [exported: explicit; no permission]"
+                                comp.intentFilters.isNotEmpty() -> "  [exported: implied by intent filter]"
+                                comp.type == ComponentType.PROVIDER -> "  [exported: implied by platform default]"
+                                else -> "  [exported: implied]"
+                            }
+                        } else {
+                            ""
                         }
                         matchingComponents.add(
                             ComponentMatch(
                                 component = comp,
                                 line = line,
-                                evidence = ev
+                                evidence = "$tagText$note"
                             )
                         )
                         break // Avoid duplicate matches for same component across multiple patterns in components_any

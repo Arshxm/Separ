@@ -77,22 +77,20 @@ object ManifestTextFormatter {
             val tag = elem.name ?: "unknown"
             val elemStartLine = currentLine
 
-            when (tag) {
-                "uses-permission" -> {
-                    val permName = elem.attrValue("name")
-                    if (permName != null) {
-                        permissionLines[permName] = elemStartLine
-                    }
+            if (tag == "uses-sdk") {
+                usesSdkLine = elemStartLine
+            }
+            if (tag in listOf("activity", "activity-alias", "service", "receiver", "provider")) {
+                val rawName = elem.attrValue("name")
+                if (rawName != null) {
+                    val resolvedName = ManifestParser.resolveComponentName(packageName, rawName)
+                    componentLines[resolvedName] = elemStartLine
                 }
-                "uses-sdk" -> {
-                    usesSdkLine = elemStartLine
-                }
-                "activity", "activity-alias", "service", "receiver", "provider" -> {
-                    val rawName = elem.attrValue("name")
-                    if (rawName != null) {
-                        val resolvedName = ManifestParser.resolveComponentName(packageName, rawName)
-                        componentLines[resolvedName] = elemStartLine
-                    }
+            }
+            if (tag == "uses-permission") {
+                val permName = elem.attrValue("name")
+                if (permName != null) {
+                    permissionLines[permName] = elemStartLine
                 }
             }
 
@@ -109,52 +107,122 @@ object ManifestTextFormatter {
                 if (p1 != p2) p1.compareTo(p2) else n1.compareTo(n2)
             })
 
-            if (tag == "application") {
-                for (a in sortedAttrs) {
-                    val name = (a.getName(false) ?: a.name ?: "").substringAfter(":")
-                    if (name in listOf("debuggable", "allowBackup", "usesCleartextTraffic")) {
-                        applicationFlagLines[name] = elemStartLine
-                    }
-                }
-            }
-            if (tag == "uses-sdk") {
-                if (elem.attrValue("targetSdkVersion") != null) {
-                    targetSdkLine = elemStartLine
-                }
-            }
-
             val childElements = elem.elements.asSequence().toList()
-            val attrStrings = sortedAttrs.map { formatAttribute(it) }
+            val attrFormatted = sortedAttrs.map { a ->
+                val attrName = (a.getName(false) ?: a.name ?: "").substringAfter(":")
+                Pair(attrName, formatAttribute(a))
+            }
 
-            if (childElements.isEmpty()) {
-                if (attrStrings.isEmpty()) {
-                    appendLine("$indentStr<$tag />")
-                } else if (attrStrings.size == 1 && attrStrings[0].length < 60) {
-                    appendLine("$indentStr<$tag ${attrStrings[0]} />")
-                } else {
-                    appendLine("$indentStr<$tag")
-                    for (attr in attrStrings) {
-                        appendLine("$indentStr    $attr")
+            fun recordAttrLine(attrName: String, line: Int) {
+                when (tag) {
+                    "uses-permission" -> {
+                        if (attrName == "name") {
+                            val permName = elem.attrValue("name")
+                            if (permName != null) permissionLines[permName] = line
+                        }
                     }
-                    appendLine("$indentStr/>")
+                    "uses-sdk" -> {
+                        if (attrName == "targetSdkVersion") {
+                            targetSdkLine = line
+                        }
+                    }
+                    "application" -> {
+                        if (attrName in listOf("debuggable", "allowBackup", "usesCleartextTraffic")) {
+                            applicationFlagLines[attrName] = line
+                        }
+                    }
+                    "activity", "activity-alias", "service", "receiver", "provider" -> {
+                        if (attrName == "name") {
+                            val rawName = elem.attrValue("name")
+                            if (rawName != null) {
+                                val resolvedName = ManifestParser.resolveComponentName(packageName, rawName)
+                                componentLines[resolvedName] = line
+                            }
+                        }
+                    }
+                }
+            }
+
+            val nameAttrIndex = attrFormatted.indexOfFirst { it.first == "name" }
+
+            if (nameAttrIndex != -1) {
+                // Decision B: android:name is printed on the same line as the opening tag (<activity android:name="..."
+                // with remaining attributes on following lines), and component findings point at that line.
+                val nameAttr = attrFormatted[nameAttrIndex]
+                val otherAttrs = attrFormatted.filterIndexed { idx, _ -> idx != nameAttrIndex }
+
+                recordAttrLine("name", currentLine)
+
+                if (otherAttrs.isEmpty()) {
+                    if (childElements.isEmpty()) {
+                        appendLine("$indentStr<$tag ${nameAttr.second} />")
+                    } else {
+                        appendLine("$indentStr<$tag ${nameAttr.second}>")
+                        for (child in childElements) {
+                            formatElement(child, indent + 1)
+                        }
+                        appendLine("$indentStr</$tag>")
+                    }
+                } else {
+                    appendLine("$indentStr<$tag ${nameAttr.second}")
+                    for ((attrName, attrStr) in otherAttrs) {
+                        val line = currentLine
+                        recordAttrLine(attrName, line)
+                        appendLine("$indentStr    $attrStr")
+                    }
+                    if (childElements.isEmpty()) {
+                        appendLine("$indentStr/>")
+                    } else {
+                        appendLine("$indentStr>")
+                        for (child in childElements) {
+                            formatElement(child, indent + 1)
+                        }
+                        appendLine("$indentStr</$tag>")
+                    }
                 }
             } else {
-                if (attrStrings.isEmpty()) {
-                    appendLine("$indentStr<$tag>")
-                } else if (attrStrings.size == 1 && attrStrings[0].length < 60) {
-                    appendLine("$indentStr<$tag ${attrStrings[0]}>")
-                } else {
-                    appendLine("$indentStr<$tag")
-                    for (attr in attrStrings) {
-                        appendLine("$indentStr    $attr")
+                if (childElements.isEmpty()) {
+                    if (attrFormatted.isEmpty()) {
+                        appendLine("$indentStr<$tag />")
+                    } else if (attrFormatted.size == 1 && attrFormatted[0].second.length < 60) {
+                        val line = currentLine
+                        for ((attrName, _) in attrFormatted) {
+                            recordAttrLine(attrName, line)
+                        }
+                        appendLine("$indentStr<$tag ${attrFormatted[0].second} />")
+                    } else {
+                        appendLine("$indentStr<$tag")
+                        for ((attrName, attrStr) in attrFormatted) {
+                            val line = currentLine
+                            recordAttrLine(attrName, line)
+                            appendLine("$indentStr    $attrStr")
+                        }
+                        appendLine("$indentStr/>")
                     }
-                    appendLine("$indentStr>")
-                }
+                } else {
+                    if (attrFormatted.isEmpty()) {
+                        appendLine("$indentStr<$tag>")
+                    } else if (attrFormatted.size == 1 && attrFormatted[0].second.length < 60) {
+                        val line = currentLine
+                        for ((attrName, _) in attrFormatted) {
+                            recordAttrLine(attrName, line)
+                        }
+                        appendLine("$indentStr<$tag ${attrFormatted[0].second}>")
+                    } else {
+                        appendLine("$indentStr<$tag")
+                        for ((attrName, attrStr) in attrFormatted) {
+                            val line = currentLine
+                            recordAttrLine(attrName, line)
+                            appendLine("$indentStr    $attrStr")
+                        }
+                        appendLine("$indentStr>")
+                    }
 
-                for (child in childElements) {
-                    formatElement(child, indent + 1)
+                    for (child in childElements) {
+                        formatElement(child, indent + 1)
+                    }
+                    appendLine("$indentStr</$tag>")
                 }
-                appendLine("$indentStr</$tag>")
             }
         }
 
