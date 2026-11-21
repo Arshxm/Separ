@@ -182,9 +182,9 @@ Findings from research:
 - Public evidence of YARA on Android devices is thin: one open-source AV (HydraDragon), student projects, server-side platforms (Koodous). A Google Play Protect YARA hint appeared in an APK teardown but is unconfirmed. No major commercial Android AV was confirmed to ship YARA on-device.
 - Rules written for classic YARA mostly work in YARA-X but not all; test any imported rule sets early.
 
-**Proposed** approach (not yet decided):
+**Decided** approach (engine is YARA-X through a Rust bridge; details pending ADR 0017):
 - Keep the `YaraScanner` interface. CLI: shell out to the `yr` binary (or the same Rust crate). Android: a thin Rust `cdylib` over YARA-X with a very small JNI surface (load compiled rules, scan buffer/file, free), built with `cargo-ndk`; consider UniFFI to generate Kotlin bindings.
-- Load precompiled rules (`.yrc`) from the signed bundle, never compile rule text on the phone.
+- Load precompiled rules (`.yarc`) from the signed bundle, never compile rule text on the phone. The CLI uses text rules; precompiled .yarc applies to the Android bridge only.
 - Do not fork the engine. Differentiate in layers above it: YAML manifest/signing/vulnerability rules, explanations on every finding, stage-2 rescanning after decryptor plugins, and the rule-quality CI pipeline.
 - Start by scanning the decoded manifest as its own piece; consider a custom YARA-X module for APK data only if that proves too limiting.
 - Build the Android bridge at M4/M6; do not let NDK setup block M1/M2.
@@ -251,7 +251,7 @@ Design brief decisions in `DESIGN.md` (adjust if you disagree): seed color #2F6B
 
 ## 14. Open decisions
 
-- YARA engine: YARA-X via a Rust/JNI bridge vs libyara via NDK vs a custom minimal matcher; and whether to accept a Rust toolchain.
+- YARA engine: **Decided:** YARA-X reached through a Rust bridge (Android bridge built at M4/M6; implementation details and spike pending ADR 0017).
 - Distribution: **Decided** for now: GitHub releases only. F-Droid or IzzyOnDroid later is optional; revisit `QUERY_ALL_PACKAGES` then. Decide how the app itself is updated (GitHub releases, and whether to document Obtainium-style updating); rule bundles update separately and are signed.
 - Whether to add the vulnerability-indicator YAML rules at M1/M3.
 - Whether the activity-log baseline is per-app only, and when it is scheduled.

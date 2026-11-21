@@ -137,7 +137,7 @@ This document records the architectural and design decisions for `Separ`, their 
   `net.dongliu:apk-parser:2.6.10` was tested against malformed synthetic fixtures. Because it couples ZIP extraction with manifest parsing and delegates to standard `java.util.zip.ZipFile`, it crashed in constructors on fake-encrypted or truncated archives. In addition, the upstream repository was archived in September 2020.
 - **Decision:**
   - Drop `net.dongliu:apk-parser`.
-  - Adopt `io.github.reandroid:ARSCLib:1.4.0` (active release July 2, 2026; Apache-2.0 license).
+  - Adopt `io.github.reandroid:ARSCLib:1.4.0` (active release July 1, 2026; Apache-2.0 license).
   - Decouple extraction from manifest parsing: `core/extract` extracts the raw `AndroidManifest.xml` byte array, and passes those bytes directly to `ResXmlDocument` in `core/manifest`.
   - Error containment: If manifest parsing fails due to corrupt chunk sizes or corrupted string pools, emit a structured `Finding` with `id = "manifest-malformed"`, `confidence = Confidence.MEDIUM`, `severity = Severity.SUSPICIOUS`, and continue the scan pipeline without throwing.
 - **Consequences:**
@@ -369,4 +369,771 @@ This document records the architectural and design decisions for `Separ`, their 
     - Sanitization: All terminal stdout/stderr passes through `EvidenceSanitizer`.
 - **Consequences:**
   - Public JSON contract is guaranteed for external tooling; CLI behavior is robust and script-friendly.
+
+---
+
+## ADR 0017: YARA Engine Choice and Rust Bridge Architecture
+
+- **Date:** 2026-11-02 (Updated 2026-11-03, Revised 2026-11-07, Revised 2026-11-13, Revised 2026-11-17, Revised 2026-11-20)
+- **Status:** Proposed
+- **Decision Owner:** Developer (Engine choice, CLI path, metadata conventions, and roadmap constraints decided; implementation details and spike plan recorded here)
+
+### 1. Context
+
+Separ requires static inspection of extracted archive entries (`classes*.dex`, native `lib/*/*.so`, `assets/*`, and decoded `AndroidManifest.xml`) using community YARA rules. 
+
+The developer has decided that:
+1. The scanning engine is **YARA-X**, reached through a **Rust bridge**.
+2. The Android bridge will be built at **Milestone 4 / Milestone 6** and must **not block M1 or M2**.
+3. A technical **spike comes before any permanent commitment** to a specific bridge design.
+4. The rule license is undecided and out of scope; a dedicated rule license ADR is required before Milestone 3.
+
+#### Why YARA-X:
+- **Maintenance Status of Legacy YARA:** VirusTotal has put original C YARA (`libyara`) into maintenance mode ([VirusTotal YARA README](https://github.com/VirusTotal/yara/blob/master/README.md), excerpt: *"Important. This project is in maintenance mode."*). Active feature development and safety enhancements have transitioned to YARA-X.
+- **Java Wrappers for Legacy YARA:** Existing Java bindings for classic YARA wrap legacy releases: [`p8a/yara-java`](https://github.com/p8a/yara-java) merged PR #30 adapting to YARA v4.0.2 on 2022-06-29 ([commit a6f6536](https://github.com/p8a/yara-java/commit/a6f6536f83ccf71de094270ce430bed7f722e7db), excerpt: *"Adapt to yara v4.0.2 version"*), while maintained community forks ([`subreption/yara-java`](https://github.com/subreption/yara-java), excerpt: *"Java bindings for YARA"*) wrap legacy C `libyara` 4.5.2 rather than YARA-X.
+- **Built-in Format Parsers:** YARA-X natively provides a `dex` module for Android Dalvik Executables, as well as `elf` for compiled native libraries and `pe` for Windows binaries, enabling expressive structural rules without external C plugins.
+- **Tooling:** Rich CLI tooling (`yr`), language server support (LSP), and compiler diagnostics streamline rule authoring and CI verification.
+
+#### Why Not a Fork:
+Forking the engine would impose an ongoing maintenance burden to track upstream YARA-X changes. Instead, Separ differentiates in the layers above the engine:
+- Resilient extraction and unpacker/decryptor plugins that handle obfuscated APK containers.
+- Data-driven YAML rules for AndroidManifest, component exposition, and signing schemes.
+- Plain-language findings with full evidence locations and explanations.
+- A strict rule linting and regression test pipeline.
+Furthermore, YARA-X officially supports writing custom modules in external crates without modifying or forking the core codebase.
+
+#### Why Rules are Precompiled (`.yarc`, previously `.yrc`) and Never Compiled on the Phone:
+- **Mobile Resource Efficiency (Unverified Engineering Rationale):** Parsing rule text, validating schemas, and compiling Aho-Corasick automatons and Cranelift bytecode on-device is expected to incur CPU spikes, memory consumption, and battery drain. *(Note: This cost is an unverified engineering rationale until mobile compilation benchmarks are measured).*
+- **Integrity & Security:** Deserializing precompiled rule bundles via `yara_x::Rules::deserialize` bypasses compiler overhead, but official documentation ([`Rules::deserialize` docs.rs](https://docs.rs/yara-x/1.22.0/yara_x/struct.Rules.html#method.deserialize)) cautions: *"This implies a security risk and your program may panic during scanning."* Separ satisfies this by signing the compiled bundle (Ed25519) in the release pipeline; the on-device engine loads precompiled rules only after cryptographic signature verification succeeds.
+- **Serialization Format:** Official tool `yr compile` produces binary rules files with the default extension `.yarc`. Deserialization depends on matching binary format versions; YARA-X tag v1.22.0 declares `const SERIALIZATION_VERSION: u32 = 8;` (`lib/src/compiler/rules.rs at v1.22.0, SERIALIZATION_VERSION`), while v1.23.0 binary headers declare version `12` (observed in header bytes 8..11). Furthermore, official source documentation (`lib/src/compiler/rules.rs at v1.23.0, Rules::deserialize`) documents that `Rules::deserialize` rebuilds the WASM module from bytecode at load time unless built with `native-code-serialization` (disabled by default in YARA-X), and a `rules-profiling` mismatch fails deserialization.
+
+---
+
+### 2. Verified Facts
+
+All facts listed below are verified from official project repositories, documentation, and empirical observation of `yr` on 2026-11-07, 2026-11-13, 2026-11-17, and 2026-11-20. Status labels follow four standardized categories: `"Observed (yr 1.23.0, 2026-11-20)"` (or `2026-11-17`, `2026-11-13`, `2026-11-07`), `"Documented (official docs/page, cited)"`, `"Derived from source reading"`, and `"Inference"`.
+
+| Topic | Verified Fact | Source URL | Short Excerpt (≤ 15 words) | Status |
+|---|---|---|---|---|
+| **DEX Module** | The `dex` module is built natively into YARA-X (`import "dex"`). Its documentation defines: `dex.header.*`, `dex.is_dex`, `dex.contains_class()`, `dex.contains_method()`, and `dex.contains_string()`. Valid DEX fixtures require compliance with the Android DEX format specification: magic `0x6465780a` (`dex\n`), versions 35–41, Adler-32 checksum, SHA-1 signature, file size, header size (0x70 / 112 bytes), and endian tag (`0x12345678`). Separately, `dex.md` documents `dex.is_dex` requirements. | https://github.com/VirusTotal/yara-x/blob/v1.22.0/site/content/docs/modules/dex.md <br> https://source.android.com/docs/core/runtime/dex-format | "True if the file is DEX" <br> "The header_size must be 0x70 (112) bytes." | **Documented (official docs/page, cited)** |
+| **Engine License** | Distributed under the **BSD 3-Clause "New" or "Revised" License** (SPDX: `BSD-3-Clause`). Compatible with Separ's Apache-2.0 code license. Binary redistribution requires reproducing copyright notice and disclaimer. | https://github.com/VirusTotal/yara-x/blob/v1.22.0/LICENSE | "Redistribution and use in source and binary forms, with or without modification, are permitted" | **Documented (official docs/page, cited)** |
+| **External Modules** | Modules can be developed in external Rust crates without modifying or forking the core codebase. | https://github.com/VirusTotal/yara-x/releases/tag/v1.17.0 | "Add support for modules developed in external crates (#655)." | **Documented (official docs/page, cited)** |
+| **Pulley Feature & ABI** | YARA-X CI workflow includes a test target enabling `--features=pulley,magic-module`. Pulley is Cranelift's portable bytecode interpreter. *Inference separated:* That compiled rule files are binary-portable across all Android ABIs is inferred from Cranelift bytecode architecture; YARA-X docs make no explicit ABI portability claim. | https://github.com/VirusTotal/yara-x/blob/v1.22.0/.github/workflows/tests.yaml | "args: \"--features=pulley,magic-module\"" | **Derived from source reading** (workflow target) / **Inference** (ABI portability) |
+| **Current Stable Version & Prebuilt Binaries** | Tag **v1.23.0** provides precompiled Windows x64 binary archive `yara-x-v1.23.0-x86_64-pc-windows-msvc.zip`. Live probe verified winget installed version `1.23.0` (`yara-x-cli 1.23.0`). | https://github.com/VirusTotal/yara-x/releases/tag/v1.23.0 | "yara-x-v1.23.0-x86_64-pc-windows-msvc.zip" | **Documented (official docs/page, cited)** <br> **Observed (yr 1.23.0, 2026-11-07)** |
+| **Classic YARA Compatibility** | YARA-X is designed to be backwards-compatible with legacy YARA rules, with specific documented differences (e.g. `{` must be escaped in regex when not a quantifier). | https://github.com/VirusTotal/yara-x/blob/v1.22.0/site/content/docs/writing_rules/differences.md | "One of the main goals of YARA-X is maintaining compatibility with YARA" | **Documented (official docs/page, cited)** |
+| **WinGet Manifest Status** | WinGet manifest in `microsoft/winget-pkgs` packages YARA-X version `1.23.0`. Probe on 2026-11-07 confirmed winget package `VirusTotal.YARA-X` version `1.23.0` installed on host. Manifest URL is pinned to commit `7f631313491840862f8817bfa41892db836203de`. | https://github.com/microsoft/winget-pkgs/blob/7f631313491840862f8817bfa41892db836203de/manifests/v/VirusTotal/YARA-X/1.23.0/VirusTotal.YARA-X.installer.yaml | "PackageIdentifier: VirusTotal.YARA-X" <br> "PackageVersion: 1.23.0" | **Documented (official docs/page, cited)** <br> **Observed (yr 1.23.0, 2026-11-07)** |
+| **Release Assets & Checksums** | Official releases publish 8 assets: `capi-x86_64-pc-windows-msvc.zip`, `yara-x-v1.23.0-aarch64-apple-darwin.tar.gz`, `yara-x-v1.23.0-x86_64-apple-darwin.tar.gz`, `yara-x-v1.23.0-x86_64-pc-windows-msvc.zip`, `yara-x-v1.23.0-x86_64-unknown-linux-gnu.tar.gz`, `yara-x-v1.23.0-x86_64-unknown-linux-musl.tar.gz`, `Source code (zip)`, `Source code (tar.gz)`. Detached checksum files (`SHA256SUMS`) and cryptographic signature files (`.sig` / `.asc`) are not published as release assets; GitHub web UI displays asset digests, and WinGet manifests specify installer SHA-256. | https://github.com/VirusTotal/yara-x/releases/tag/v1.23.0 | "yara-x-v1.23.0-x86_64-pc-windows-msvc.zip" | **Documented (release page)** |
+| **Compiled Rules Serialization** | Precompiled rules (`.yarc`) embed `const SERIALIZATION_VERSION: u32 = 8;` (in v1.22.0) and version `12` (observed in v1.23.0 header bytes 8..11). Flag `-C` accepts compiled rules. Deserialization fails (`SerializationError::InvalidVersion`) if formats mismatch across engine versions. | https://github.com/VirusTotal/yara-x/blob/v1.22.0/lib/src/compiler/rules.rs | "const SERIALIZATION_VERSION: u32 = 8;" | **Derived from source reading** <br> **Observed (header version 12 in yr 1.23.0, 2026-11-07)** |
+| **CLI `yr scan` Command** | `yr scan` CLI supports `--output-format ndjson|json|text`, `-s` (print strings), `-m` (print meta), `-g` (print tags), `-p <N>` (threads), `-a <SECS>` (timeout), and `-C` / `--compiled-rules` (boolean flag indicating rules are compiled). Options must precede positional arguments. String preview length flag requires `-s=N` syntax (`-s=50`), as `-s 50` causes Clap to parse `50` as a positional `RULES_PATH`. Official usage syntax is `yr scan [OPTIONS] <[NAMESPACE:]RULES_PATH>... <TARGET_PATH>`. | https://github.com/VirusTotal/yara-x/blob/v1.23.0/cli/src/commands/scan.rs | ".about(\"Scan a file or directory\")" | **Derived from source reading** <br> **Observed (flags --output-format, -s, -m, -g, -p, -a, -C: yr 1.23.0, 2026-11-07)** |
+| **Timeout Attribution** | `yara_x::ScanError::Timeout` is a unit enum variant without fields. CLI `yr scan -a <SECS>` enforces a whole-run budget across the scan walk (`cli/src/commands/scan.rs at v1.23.0 lines 349–357`, `scanner.set_timeout`). When the budget expires, the scan terminates with exit code `0` (clean cutoff) OR exit code `1` (if an in-flight worker thread panics on `SendError` when sending matches during abort [Inference]). Stderr lines name a lower bound of in-flight entries (which may emit 0 path-form lines under default threads). For full empirical measurements across thread configurations, exit codes, and panic distributions, see the canonical table in Section 3.1.7. | https://github.com/VirusTotal/yara-x/blob/v1.23.0/lib/src/scanner/mod.rs <br> https://github.com/VirusTotal/yara-x/blob/v1.23.0/cli/src/commands/scan.rs | "The scan was aborted after the timeout period." <br> "// In case of timeout walk is aborted." | **Derived from source reading** <br> **Observed (yr 1.23.0, 2026-11-07, 2026-11-13, 2026-11-17, 2026-11-20)** |
+| **Rules Namespaces** | Rule compilation in `yr scan` fails with `error[E012]: duplicate rule '<id>'` if two rule files define identical rule identifiers without namespaces. Supplying namespaces via `<NAMESPACE>:<RULES_PATH>` isolates declarations and compiles cleanly. In `ndjson` output, the namespace key is omitted by default and emitted only when `-e` (`--print-namespace`) is passed (`"namespace":"ns1"`). In `--output-format json`, however, `-e` is ignored by `yr` 1.23.0 and no namespace key is emitted even when `-e` is passed (both matches emit identical `"rule":"<id>"` with no namespace field). | https://github.com/VirusTotal/yara-x/blob/v1.23.0/cli/src/commands/scan.rs | - | **Observed (yr 1.23.0, 2026-11-13)** |
+| **Emulator VM Acceleration** | On x86_64 hosts, running ARM system images cannot use VM acceleration (WHPX). Dynamic binary translation distorts execution timing and resident memory measurements. | https://developer.android.com/studio/run/emulator-acceleration#system-image | "Warning: AVDs that use ARM or MIPS system images cannot use VM acceleration" | **Documented (official docs/page, cited)** |
+
+---
+
+### 3. Decisions on CLI Path and Alternatives Considered
+
+#### Decision 1 (Decided by developer): Shell out to external `yr` binary (Option a)
+- **Decision:** The JVM CLI shells out to the external `yr` binary.
+- **Reason:** Avoids bundling native binaries or adding Rust/MSVC toolchain requirements to M2 CLI builds.
+- **Path Resolution:** The CLI resolves `yr` via an explicit `--yr <path>` argument or system `PATH`.
+- **Version Policy:** Minimum compatible version policy is pending verification; see Open Question 5.
+- **Test Isolation:** Default `./gradlew test` uses a fake `YaraScanner` implementation and never executes `yr`. Integration tests executing real `yr` live in a dedicated Gradle task `yaraIntegrationTest`, completely decoupled from default `test`.
+- **Android Roadmap:** The Android Rust `cdylib` remains a spike for Milestone 4 / Milestone 6. Once built, a parity test suite will run the same synthetic fixtures through both execution paths.
+- **Works on Windows?** Yes. Precompiled `yr.exe` is distributed via GitHub releases and winget (`VirusTotal.YARA-X`). No local compiler or build toolchain is required.
+- **JAR Distribution Impact:** Zero KB added to `:cli` JAR.
+- **Behavior on Malformed Input:**
+  - *Invalid CLI flag:* Exits with code `2` (observed: `yr scan --nonexistent-flag-xyz` prints `error: unexpected argument ... found` to stderr).
+  - *Malformed rule syntax:* Exits with code `1` (observed: prints `error[E001]: syntax error --> <file>:<line>:<col>` naming rule file and line).
+  - *Directory containing one bad rule and one good rule:* Exits with code `1`, aborts compilation, and prints zero matches (observed).
+  - *Missing scan target:* Logs `error: can't open ...: The system cannot find the file specified.` to stderr and exits with code `0` (observed).
+  - *Locked target file (`FileShare.None`):* Logs `error: scanning "<path>": can not open ... (os error 32)` to stderr, continues scanning remaining files, outputs their matches, and exits with code `0` (observed).
+- **Timeout and Memory Handling:** Whole-run timeout enforced via `yr scan -a <SECS>` plus JVM `Process.destroyForcibly()`. Memory limits require OS-level job objects on Windows.
+
+#### Alternatives Considered:
+- **Option (a2) — Bundle prebuilt `yr` binaries inside CLI jar:**
+  - *Status:* Not chosen for M2; retained as a documented future alternative.
+  - *Works on Windows?* Yes.
+  - *JAR Distribution Impact:* Increases CLI JAR size by ~15–20 MB per supported OS platform (unverified footprint estimate).
+  - *Tradeoffs:* Avoids external PATH setup, but requires build-time SHA-256 hash pinning, BSD-3-Clause notices, and unpacking binaries to temporary execution directories at runtime.
+- **Option (b) — Embedded Rust dynamic library (`cdylib`) via JNI/UniFFI for CLI:**
+  - *Status:* Not chosen for M2; deferred to M4/M6 spike for Android.
+  - *Works on Windows?* Requires local toolchain: Microsoft C++ Build Tools (MSVC `link.exe` ~4–6 GB, unverified footprint estimate) and `rustup` (~1.5 GB, unverified footprint estimate).
+  - *JAR Distribution Impact:* Increases JAR size by ~10–15 MB per desktop platform ABI (unverified footprint estimate).
+  - *Tradeoffs:* Direct in-memory scanning without disk writes or process invocation, but significantly complicates JVM desktop developer setup and CI build pipelines.
+- **Option (c) — Legacy `libyara` through NDK or `yara-java`:**
+  - *Status:* Not chosen for M2.
+  - *Works on Windows?* Requires C/C++ toolchain, CMake, and Android NDK.
+  - *Tradeoffs:* Upstream legacy C YARA is in maintenance mode. Maintained community forks (`subreption/yara-java`) wrap legacy `libyara` 4.5.2, lacking YARA-X's native DEX module and modern tooling.
+- **Option (d) — Minimal in-house pure-Kotlin matcher:**
+  - *Status:* Documented alternative, no commitment; retained as an emergency pure-JVM fallback.
+  - *Works on Windows?* Yes, 100% pure Kotlin/JVM with zero native code or external binaries.
+  - *JAR Distribution Impact:* Negligible (<100 KB, unverified footprint estimate).
+  - *Tradeoffs:* Zero native installation friction, but does not support full YARA syntax or DEX/ELF modules.
+
+---
+
+### 3.1 `yr` Process Integration (Option a)
+
+This section presents implementation options for shelling out to `yr` (Option a) for developer review.
+
+#### 1. Delivery of Bytes to `yr`
+- **Option (i) Private Temporary Directory (Reviewer recommendation (not a decision)):**
+  - *Mechanism:* Extract each scan-eligible piece (DEX files, native `.so`, assets, and reconstructed `AndroidManifest.xml`) into a private temporary directory under synthetic, randomly generated names (e.g. `piece-0001.bin`, `piece-0002.bin`). Keep an in-memory map of `piece-xxxx.bin -> entryName`.
+  - *Pros:* 100% resilient to archive path traversal attacks (Zip-Slip); completely isolates target entry names from the host filesystem; cross-platform across Windows and POSIX; directly compatible with `yr scan <RULES> <TEMP_DIR>`.
+  - *Cons:* Incurs disk I/O overhead to write and delete temporary files.
+  - *Windows Behavior:* Works natively using standard NTFS file APIs.
+  - *Determinism:* Entry filenames are generated sequentially (`piece-0001.bin`), ensuring consistent path sorting.
+  - *Failure Modes:* Disk space exhaustion; file lock contention from antivirus software.
+- **Option (ii) Standard Input (Stdin):**
+  - *Mechanism:* Attempting to stream entry bytes via standard input.
+  - *Feasibility:* **Not supported by YARA-X for target contents.** Live empirical observation verified that `yr scan <rules> -` treats `-` as a literal filesystem path, failing with `error: can't open \`-\`: The system cannot find the file specified. (os error 2)`. Because `<[NAMESPACE:]RULES_PATH>...` accepts multiple values in Clap, options like `--scan-list` must precede positional rule arguments (`yr scan --scan-list <rules> -`). When `--scan-list` is passed before positional arguments, `yr` reads target file *paths* line-by-line from stdin and scans those files on disk (paths-not-contents). Raw archive entry byte streaming via stdin is not supported.
+- **Option (iii) Named Pipes / FIFOs:**
+  - *Mechanism:* Exposing extracted bytes via OS named pipes (Windows `\\.\pipe\...` or POSIX FIFOs).
+  - *Pros:* Eliminates disk writes.
+  - *Cons:* High complexity; Windows named pipe handling in standard JVM `ProcessBuilder` requires native JNI/JNA; `yr` file traversal expects regular filesystem entries.
+
+##### Note on Mapping `yr` Output Paths on Windows
+On Windows hosts, `yr scan` emits file paths using Windows path separators (observed: `<TEMP>\separ-yr-probe-...\fixtures\piece-0001.bin`). The mapping implementation in `:core` must:
+1. Extract the file basename in a path-separator-agnostic manner (splitting on both `/` and `\`) to isolate `piece-0001.bin`.
+2. Look up `piece-0001.bin` in the bidirectional in-memory map to retrieve the original APK archive entry name (e.g. `classes2.dex`).
+3. Synthetic filenames use strictly lowercase ASCII characters (`piece-0001.bin`), guaranteeing that NTFS case-preservation and case-insensitivity do not produce lookup collisions or mismatches.
+
+#### 2. Invocation Granularity
+- **Option A: Batch Invocation per APK (Reviewer recommendation (not a decision)):**
+  - *Mechanism:* Extract all target entries to the temporary directory and execute a single `yr scan` command over the entire directory.
+  - *Throughput & Fast Paths:* With 148 rules lacking filesize/header constraints against non-sparse random bytes, scan execution scales with file size:
+    - *Hits fixture (72 B):* Median **37.5 ms** (min 35 ms, max 57 ms; `-p 1` median 33.5 ms), representing fixed process invocation and engine initialization overhead.
+    - *Net incremental scaling:* 10 MB random file adds ~14.5 ms net scan time (52 ms total); 200 MB random file adds ~328.5 ms net scan time (366 ms total). Derivation: `(366 - 52) ms / (200 - 10) MB = 314 ms / 190 MB ≈ 1.65 ms/MB (~605 MB/s net scanning throughput)`; labeled as a two-point estimate on random data once fixed process launch overhead is amortized. Pseudo-random data is a best-case baseline for literal pattern scanning because the Aho-Corasick automaton rarely branches into candidate verification on pseudo-random byte streams.
+    - *Fast-path per-pattern skip checks:* Upstream source code (`lib/src/compiler/rules.rs at v1.23.0`) implements per-pattern skip checks keyed by PatternId (filesize bounds and header constraints). Between v1.22.0 and v1.23.0, upstream `rules.rs` has git diff numstat 21/20 additions/deletions and hunk offsets summing to +1; lines 180–206 are identical in both tags. If a file does not satisfy the constraint for pattern `$a`, YARA-X skips evaluating `$a` on that file, saving pattern matching effort (it does not terminate traversal).
+  - *Pros:* Only one JVM process spawn overhead per scan. Allows `yr` internal multi-threading (`-p`) to scan entries in parallel.
+  - *Cons:* Requires temporary disk storage proportional to the uncompressed size of scan-eligible entries.
+- **Option B: Per-Entry Invocation:**
+  - *Mechanism:* Invoke `yr scan` separately for each individual extracted file.
+  - *Pros:* Minimal disk usage (one file at a time); provides true per-file timeout and failure isolation without risking whole-run timeout aborts across other entries.
+  - *Tradeoffs:* Benchmarking interleaved process spawn and full scan latency (30 alternating pairs, run 1 warm-up reported separately):
+    - *Launch-only floor (`yr --version`):*
+      - JDK 17 `ProcessBuilder`: Direct median **26.15 ms** (avg 30.55 ms, min 25.22 ms, max 105.74 ms; run 1 warm-up: 33.86 ms); WinGet shim median **29.30 ms** (avg 33.77 ms, min 28.01 ms, max 120.75 ms; run 1 warm-up: 30.94 ms).
+      - .NET `System.Diagnostics.Process`: Direct median **14.27 ms** (avg 15.64 ms, min 13.81 ms, max 51.94 ms; run 1 warm-up: 21.20 ms); WinGet shim median **17.04 ms** (avg 17.13 ms, min 16.61 ms, max 18.88 ms; run 1 warm-up: 18.94 ms).
+    - *Full per-entry scan call (`yr scan` 148 rules on 72 B file):*
+      - JDK 17 `ProcessBuilder`: Direct median **37.80 ms** (avg 42.63 ms, min 36.63 ms, max 129.91 ms; run 1 warm-up: 39.60 ms); WinGet shim median **40.51 ms** (avg 44.20 ms, min 39.21 ms, max 115.56 ms; run 1 warm-up: 42.93 ms).
+      - .NET `System.Diagnostics.Process`: Direct median **28.15 ms** (avg 56.50 ms, min 25.56 ms, max 137.45 ms; run 1 warm-up: 47.30 ms); WinGet shim median **31.76 ms** (avg 61.83 ms, min 28.56 ms, max 198.17 ms; run 1 warm-up: 48.29 ms).
+    - *Totals across 50–100 entries:* In JDK 17 (the actual CLI runtime), per-entry scan invocation adds **~1.89–3.78 seconds** direct (50 * 37.80 ms ≈ 1.89 s; 100 * 37.80 ms ≈ 3.78 s using medians; ~2.13–4.26 s using direct average of 42.63 ms) or **~2.03–4.05 seconds** via WinGet shim (50 * 40.51 ms ≈ 2.03 s; 100 * 40.51 ms ≈ 4.05 s using medians; ~2.21–4.42 s using shim average of 44.20 ms). In .NET, totals are ~1.41–2.82 s direct. Benchmark harness notes: JDK 17 benchmark discarded stdout (`ProcessBuilder.Redirect.DISCARD`) to isolate process launch and scan execution from stream copy overhead. The 72 B benchmark rule bundle consisted of 148 synthetic rules declaring `condition: true` (`rule synth_001 { condition: true }` through `rule synth_148 { condition: true }`), where every rule matched the file (rather than 3 literal matches). Across 30 benchmark runs, exact counts of runs exceeding 70 ms were: JDK 17 direct: exactly 2 of 30 runs (Run 11: 129.91 ms, Run 20: 76.77 ms); JDK 17 shim: exactly 2 of 30 runs (Run 17: 115.56 ms, Run 23: 72.23 ms); .NET direct: exactly 11 of 30 runs (max 137.45 ms); .NET shim: exactly 9 of 30 runs (max 198.17 ms). While viable, batch invocation remains faster and enables multi-threaded parallel scanning.
+
+#### 3. Rules Delivery: Text Rules vs Precompiled Binary (`-C`)
+- **Option A: Text Rules (`.yar` / `.yara`) (Reviewer recommendation (not a decision)):**
+  - *Mechanism:* Pass source rule files or rule directories directly to `yr scan`.
+  - *Pros:* Fully decoupled from engine binary format changes; updates to `yr` do not invalidate rule files. Compilation time on desktop CPUs for 148 rules is negligible: compilation time is **Median 30.95 ms** total process execution.
+  - *Cons:* Minor per-scan CPU overhead due to rule parsing.
+  - *Namespace Behavior & Rule Identifiers:* If multiple rule files declare an identically named rule (e.g. `dup`), `yr scan` aborts compilation with `error[E012]: duplicate rule 'dup'`. Passing explicit namespaces via `<NAMESPACE>:<RULES_PATH>` (e.g. `ns1:a.yar ns2:b.yar`) allows both rules to compile and scan. In `ndjson` output, passing `-e` (`--print-namespace`) emits `"namespace":"<ns>"` for each rule, allowing identically named rules to be distinguished. In `--output-format json`, however, `-e` is ignored by `yr` 1.23.0 and emits no namespace key (observed: both matches emit identical `"rule":"<id>"` with no namespace field). *Reviewer recommendation (not a decision):* Enforce globally unique rule identifiers across the entire rule bundle via a CI rule linter, rather than relying on namespaces. Namespaces remain an alternative, but require `ndjson` with `-e` and extending the domain match schema to preserve the namespace.
+- **Option B: Precompiled Rules (`yr compile` -> `.yarc` via `-C`):**
+  - *Mechanism:* Precompile rules to `.yarc` (observed default output file `output.yarc` from `yr compile`) and pass with `yr scan -C`. Flag `-C` is a CLI option.
+  - *Cons:* Strongly couples rule bundle to the exact `yr` engine binary format. YARA-X embeds `const SERIALIZATION_VERSION: u32 = 8;` at tag v1.22.0 (`lib/src/compiler/rules.rs at v1.22.0, SERIALIZATION_VERSION`), while v1.23.0 binary headers declare version `12` (observed in header bytes 8..11). A precompiled bundle produced by one version fails deserialization in another with `SerializationError::InvalidVersion`.
+
+#### 4. Cleanup, Permissions, and Zip-Slip Safety
+- **Cleanup Guarantee:** All extraction and scanning logic runs inside a JVM `try ... finally` block ensuring recursive deletion of the temporary directory via `java.nio.file.Files.walkFileTree`. In addition, register a JVM shutdown hook (`Runtime.getRuntime().addShutdownHook`) to clean up abandoned directories on unexpected JVM abort.
+- **Location & Permissions:** Created under `java.io.tmpdir` with prefix `separ-yara-`. On POSIX systems, directory permissions are set strictly to `0700` (`rwx------`). On Windows, observed `icacls $env:TEMP` grants `(I)(OI)(CI)(F)` (Full Control inherited) to `NT AUTHORITY\SYSTEM`, `BUILTIN\Administrators`, and current user (`<MACHINE>\<user>`).
+- **Zip-Slip Defense:** Entry names from the APK are NEVER used as filesystem paths. Files are written solely using generated IDs (`piece-0001.bin`), preventing any directory traversal risk.
+
+#### 5. Antivirus Interaction
+- **Empirical Observation:** Microsoft Defender real-time protection was active during probe testing; 0 probe files were quarantined or locked (`Locked probe files count: 0`). When a probe file was held with `FileShare.None`, `yr scan` logged `os error 32` to stderr, continued scanning the remaining entries, printed their matches, and exited with code `0`.
+- **Stderr-Only Failure Reporting for I/O vs Timeout Panics:** Per-file I/O failures in `yr scan` (locked files, missing files) exit with code `0` and appear exclusively on stderr with prefix `error: scanning "<path>": ...` or `error: can't open <path>: ...`. Parsers must key on that prefix and the trailing `(os error N)` code (e.g. `os error 32` for locked files, `os error 2` for missing files), rather than localized error message text which changes across Windows system display languages [Inference (only en-US observed)]. However, whole-run timeouts exit with code `0` (clean cutoff) OR exit code `1` (if an in-flight worker thread panics on `SendError` when sending matches during abort [Inference]).
+- **Operational Risk on Live Payloads:** Writing unencrypted malware payloads to disk during real-world APK analysis may trigger antivirus quarantine or file locking.
+- **Mitigation Options:**
+  - *Option 1:* Provide a configurable temporary directory CLI option (`--temp-dir <dir>`), allowing analysts to designate an AV-excluded folder for Separ analysis.
+  - *Option 2:* Graceful exception containment: catch OS file-access exceptions and map locked/missing files to an unscanned entries list (`UnscannedEntry`) without aborting the overall scan.
+
+#### 6. Detection of Engine Availability and Version Verification
+- **Availability Check:** Execute `yr --version` via `ProcessBuilder`. If the executable is not found on PATH or via `--yr`, catch `IOException` and mark the engine as unavailable.
+- **Version Verification:** Parse stdout (observed format: `yara-x-cli 1.23.0`). Verify that the reported version meets or exceeds the minimum compatible version (see Open Question 5). If below the threshold, report engine incompatibility.
+
+#### 7. Timeout and Process Limit Controls
+- **Scan Timeout:** Flag `-a <SECS>` enforces a **whole-run timeout budget** across the entire scan walk (`cli/src/commands/scan.rs at v1.23.0 lines 349–357`: `if let Some(timeout) = timeout { if let Some(timeout) = timeout.checked_sub(elapsed_time) { scanner.set_timeout(timeout) } else { return Err(Error::from(ScanError::Timeout)) } }`, where the error callback documents `// In case of timeout walk is aborted.`). In addition, wrap the JVM process wait with a timeout (`process.waitFor(timeoutSeconds + gracePeriod, TimeUnit.SECONDS)`, where `gracePeriod` should scale with the largest entry). If the process hangs, execute `process.destroyForcibly()`. 
+
+##### Canonical Timeout Observations across Empirical Measurements
+The tables below are agent-run observations on one Windows 8-core host (`[Environment]::ProcessorCount = 8`, `yr` 1.23.0, 2026-11-20), not independently re-run.
+
+**Table 1: 40 Heavy Files (870 B 'a' each) with `-a 2` across 6 Series (10 runs each, 2026-11-20):**
+
+| Series | Rule Bundle | Threads | Output Mode | Runs | Exit Codes | Path-form Lines | Bare Lines | Panic Count | Panic Location | Files Completed | Elapsed Range |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| A | Heavy only (`rules_h_only`) | 8 (default) | text | 10 | 0 (all 10) | 0 to 3 | 0 to 1 (5 runs had 1) | 0 | none | N/A (no sentinel) | 2043–2172 ms |
+| B | Heavy only (`rules_h_only`) | 8 (default) | ndjson | 10 | 0 (all 10) | 1 to 4 | 0 | 0 | none | N/A (no sentinel) | 2033–2089 ms |
+| C | Heavy + cheap + sentinel (`rules_h_c_s`) | 8 (default) | text | 10 | 0 (all 10) | 0 to 6 (1 run had 0) | 0 to 1 (1 run had 1) | 0 | none | 18 to 20 of 40 | 2044–2091 ms |
+| D | Heavy + cheap + sentinel (`rules_h_c_s`) | 8 (default) | ndjson | 10 | 0 (7 runs), 1 (3 runs) | 1 to 4 | 0 | 3 (Runs 01, 08, 09) | `cli\src\commands\scan.rs:960:46` | 8 (on exit 1); 18 to 20 (on exit 0) | 1328–2070 ms |
+| E | Heavy + cheap + sentinel (`rules_h_c_s`) | 4 (`-p 4`) | ndjson | 10 | 0 (all 10) | 1 to 3 | 0 | 0 | none | 12 of 40 (all 10) | 2026–2034 ms |
+| F | Heavy + cheap + sentinel (`rules_h_c_s`) | 1 (`-p 1`) | ndjson | 10 | 0 (all 10) | 1 (all 10) | 0 | 0 | none | 3 of 40 (all 10) | 2026–2028 ms |
+
+*(Historical note: Raw per-run data from earlier exploratory probes on 2026-11-07, 2026-11-13, and earlier 2026-11-17 runs were not retained in the canonical table above. Those earlier exploratory runs observed exit codes 0 and 1, elapsed ranges ~2000–2100 ms and 1061–2247 ms, and 0–8 stderr timeout lines. The canonical dataset above reflects fresh, fully recorded runs measured on 2026-11-20).*
+
+**Table 2: Effective Budget and Scaling on Large Fixture (30 × 200 MB random files, 200 literal rules + sentinel, `-p 1`, 2026-11-20):**
+
+| Configuration | Timeout (`-a`) | Runs | Exit Codes | Files Completed | Panic Count | Cutoff < N s | Elapsed Range (min / median / max) |
+|---|---|---|---|---|---|---|---|
+| Baseline | None | 5 | 0 (all 5) | 30 of 30 (all 5) | 0 | N/A | 7552 / 8446 / 8773 ms |
+| Cutoff N=1 | `-a 1` | 15 | 0 (all 15) | 3 to 5 of 30 | 0 | 0 of 15 (0%) | 1058 / 1072 / 1317 ms |
+| Cutoff N=2 | `-a 2` | 15 | 0 (all 15) | 7 of 30 (all 15) | 0 | 0 of 15 (0%) | 2051 / 2065 / 2071 ms |
+| Cutoff N=3 | `-a 3` | 15 | 0 (all 15) | 10 to 11 of 30 | 0 | 0 of 15 (0%) | 3039 / 3058 / 3175 ms |
+
+*(Table 2 Note: In the `-a 1` runs, completed file counts varied: 3 files completed at ~1.06 s (1058–1072 ms) and 5 files completed at ~1.31 s (up to 1317 ms). As an [Observed] fact, cutoff elapsed time can overshoot the nominal deadline by about one 200 MB file's scan time (~250 ms). That this occurs because the scanner checks the timeout deadline at file/entry granularity during traversal is an [Inference]).*
+
+- **Observed Timeout Behavior & Exit Codes:** When `-a <SECS>` expires:
+  1. *Traversal Halts upon Timeout Budget:* File tree traversal halts and `yr scan` terminates with exit code `0` (clean cutoff) OR exit code `1` (worker thread panic on `SendError`).
+  2. *Early-Exit Correlation (Scoped per Series):*
+     - In Series D with default 8 workers, NDJSON, heavy + cheap + sentinel: early termination (< 2000 ms: 1328–1668 ms) occurred in exactly 3 of 10 runs (Runs 01, 08, 09). In all 3 early runs, exit code was `1` and stderr logged a worker panic at `cli\src\commands\scan.rs:960:46`. The remaining 7 runs in Series D ran the full duration (2047–2070 ms), completed 18–20 files, and exited with code `0`.
+     - In Series A, B, C, E, and F: zero runs exited early (all elapsed times >= 2026 ms), zero panics occurred (0 of 50 runs), and all 50 runs exited with code `0`. Across all 60 runs, zero runs exhibited exit code 1 with elapsed >= 2000 ms, and zero runs had incomplete files with exit code 0 and no timeout diagnostic text on stderr.
+     - *Inference on Confounding Factors:* The heavy regex pattern (`/(a|aa|aaa|aaaa|aaaaa)+b/` on 870 `'a'` bytes) is uninterruptible during evaluation within PikeVM/automata regex execution [Inference], which may prolong thread execution until the regex match fails or reaches an engine check boundary.
+  3. *Heartbeat Deadline Computation and Deadline Arithmetic:* Upstream YARA-X (`lib/src/scanner/context.rs at v1.23.0`): defines `DEFAULT_SCAN_TIMEOUT = 315_360_000` (line 293), `fn set_timeout` (line 460), `cmp::min` against `DEFAULT_SCAN_TIMEOUT` (line 637), and `set_epoch_deadline` (line 651).
+     - *Effective Budget Behavior [Observed]:* On the 30 × 200 MB random fixture under single-worker execution (`-p 1`, Table 2), cutoff elapsed times were strictly `>= N * 1000 ms` across all 45 timeout runs (0 of 45 runs had cutoff < N s). Cutoff occurred at 1058–1317 ms for `-a 1`, 2051–2071 ms for `-a 2`, and 3039–3175 ms for `-a 3`. That heartbeat phase alignment causes variation in elapsed cutoff is an [Inference], as the background ticker start phase is not directly isolated from process startup and thread initialization overhead.
+     - *Reviewer recommendation (not a decision):* The evidence string for `yara-scan-timeout` should state `"within the time limit of about N seconds"` (not `"after N seconds"`), reflecting that the engine's internal 1-second ticker resolution enforces an approximate deadline. Furthermore, the JVM-side process timeout (`process.waitFor`) grace period should scale with the largest entry (e.g. estimated scan duration of the largest archive entry) rather than using a fixed 1-second grace period, so the JVM host process does not prematurely kill `yr` while it is in the process of gracefully aborting traversal.
+  4. *Mechanics of Exit Code 1 and Panic Locations:* When a whole-run timeout occurs, traversal aborts. If a concurrent worker thread completes matches on an in-flight file and attempts to send them after abort has begun, the send fails and the worker panics [Inference]:
+     - In **NDJSON output mode**, the panic-site function is `cli/src/commands/scan.rs at v1.23.0, NdjsonOutputHandler::on_file_scanned` (line 960).
+     - In **Text output mode**, the panic-site function is `cli/src/commands/scan.rs at v1.23.0, TextOutputHandler::on_file_scanned` (line 899). This line 899 panic is a historical 2026-11-13 text-mode observation; in fresh text-mode runs (Series A and C), zero panics occurred.
+     - *Panic Distribution (Observed Facts):* Worker thread `SendError` panic and exit code 1 occurred strictly in Series D with NDJSON, default 8 workers, matching rules (3 of 10 runs, 30%). In all other 50 fresh runs (Series A, B, C, E, F) and Table 2 (single worker), zero panics occurred (0 of 50 runs, 0%) and all exited with code `0`. When no matches are produced during cutoff (Series A, B) or when concurrency is constrained (Series E with `-p 4`, Series F with `-p 1`), workers do not attempt concurrent sends during abort and zero panics occur.
+  5. *Diagnostic Formats on Stderr & Timeout Semantics [Inference]:* Stderr diagnostic outputs include:
+     - Specific entry lines: `error: scanning "<path>": timeout`
+     - Bare timeout lines: `error: timeout` (emitted without path context upon abort)
+     - Rust worker panic text: `thread '<unnamed>' panicked at cli\src\commands\scan.rs:960:46: called Result::unwrap() on an Err value: "SendError(..)"` (or `scan.rs:899:49` in historical text mode)
+     - Compiler warnings: `warning[slow_pattern]` and `warning[invariant_expr]`.
+     - *Diagnostic Semantics [Inference]:* That bare `error: timeout` lines indicate a file was picked up by a worker after the whole-run budget was already exhausted (where `scan.rs` returns context-free `ScanError::Timeout`), whereas path-form `error: scanning "<path>": timeout` lines indicate interruption mid-file during scanning, is an [Inference]. Furthermore, that `-a <SECS>` is not a hard bound on large entries because deadline checks occur at periodic scanning checkpoints is an [Inference].
+  6. *JSON Line Integrity:* Partial matches completed prior to cutoff are emitted to stdout as valid, parseable JSON lines (verified 0 invalid JSON lines across all benchmark runs).
+
+- **Reviewer Recommendation (not a decision): Disambiguating Exit Code 1:**
+  Both rule compilation errors and timeout worker panics exit with code `1`. To prevent mis-mapping a timeout panic to `YaraRunResult.RulesRejected`, the runner must enforce strict diagnostic precedence:
+  1. Inspect stderr for compiler error indicators (`error[E` prefix; note that compiler warnings also emit `-->`, so `-->` is not sufficient to indicate rejected rules) -> map to `YaraRunResult.RulesRejected(message, file, line)`. Compiler errors take strict precedence over subsequent timeout or panic signals.
+  2. Else inspect stderr for timeout signals (`error: scanning "<path>": timeout`, bare `error: timeout`, or worker thread panic on `SendError`) or check whether completed entries are incomplete -> map to `YaraRunResult.Timeout(...)`, retaining partial matches parsed from stdout.
+  3. Else (generic or unknown failure without compiler errors or timeout signals) -> map to `YaraRunResult.Failed(message, exitCode)`.
+
+- **Reviewer Recommendation (not a decision): Timeout Detection Options and Sentinel Rule:**
+  - *Context:* When `yr scan -a <SECS>` times out under default threads, stderr may emit 0 path-form timeout lines, exit with code `0` or `1`, and complete only a subset of files. A pure wall-time heuristic (`elapsedMs >= timeoutSeconds * 1000`) is insufficient because early aborts occur due to heartbeat ticker jitter. Furthermore, on clean files where no rules match, stdout emits 0 lines, so completed-entry count is unknowable without an entry marker.
+  - *Options Considered:*
+    - *Option 1 (Stderr signal heuristic with hedged wording):* If stderr contains timeout indicators (`error: scanning "<path>": timeout`, bare `error: timeout`, or worker thread panic on `SendError`), classify as a timeout with hedged wording ("Scan exceeded time limit; no entries named on stderr; partial matches retained").
+      - *Tradeoff:* Catches timeouts with stderr signals in fast batch mode without per-entry spawn overhead; however, on clean files with 0 matches and 0 stderr lines, incomplete runs cannot be proven without an entry marker.
+    - *Option 2 (Sentinel rule for deterministic entry counting):* Include a zero-overhead sentinel rule (`rule separ_sentinel { condition: true }`) in the rule bundle. Every file that completes scanning emits exactly one sentinel match JSON object to stdout.
+      - The mapper in `:core` drops sentinel match lines from results (no Finding is produced, and sentinel matches are excluded from Decision 4 granularity/evidence).
+      - The reserved identifier `separ_sentinel` is rejected by the CI rule linter if present in rule files.
+      - The sentinel rule is injected at scan time as a separate rules path argument (`<rules_dir>` plus `<sentinel_rule_path>`).
+      - The engine compiler note `rule separ_sentinel is always true` (`warning[invariant_expr]`) is expected and ignored by stderr parsing.
+      - Empirically verified in the 20-run series (2026-11-17): the set of files with sentinel matches was 100% a subset of ground-truth files (no false entries emitted) and was strictly disjoint from the timed-out files reported on stderr (zero intersection between completed files and files named in `error: scanning "<path>": timeout`).
+      - *Tradeoff:* Provides deterministic completion tracking even under silent timeouts; trades off one extra JSON line per completed file on stdout and an ignored engine compiler note.
+    - *Option 3 (Per-entry invocation):* Invoke `yr scan` separately per archive entry with individual per-entry timeout (Option B).
+      - *Tradeoff:* Provides unambiguous per-file timeout isolation and names the exact entry, but adds ~37.8 ms JDK process spawn cost per entry (~1.89–3.78 s for 50–100 entries).
+    - *Option 4 (Hybrid):* Run batch scan first; if sentinel count indicates an incomplete run with unvisited entries, re-scan remaining entries individually.
+      - *Tradeoff:* Highest detection fidelity, but increases pipeline and error handling complexity.
+  - *Reviewer recommendation (not a decision):* Adopt Option 2 (sentinel rule `rule separ_sentinel { condition: true }`) for M2 to preserve fast batch scanning with deterministic completion tracking, using hedged uncertainty wording when `namedEntries` is empty.
+- **Memory Caps (Platform Limit):** On Windows hosts, process memory cannot be capped from standard JVM `ProcessBuilder` without Windows Job Objects (`CreateJobObject`, `SetInformationJobObject` with `JobObjectExtendedLimitInformation`). *(Note: This constraint is a verified Windows platform characteristic; managing native job objects requires native code or external utilities).*
+
+#### 8. Determinism and Multi-Threading
+- **Thread Count (`-p`):** `yr scan` defaults to worker threads matching CPU cores. Multi-threaded scanning emits match lines in non-deterministic order (empirically observed: 10 distinct SHA-256 output hashes across 10 identical runs of 50 files).
+- **Determinism Guarantee and `:core` Sort Key:** Separ `:core` must sort all raw matches deterministically prior to mapping into domain `Finding`s. The sort key in `:core` consists of:
+  1. Rule identifier (`ruleId`)
+  2. Archive entry relative path (`entryName`)
+  3. Pattern match offset (`offset`)
+  4. Pattern identifier (`identifier`)
+  5. Pattern declaration order of `strings` within the rule
+- **Empirical Proof:** Sorting `ndjson` lines produces exactly **1 identical SHA-256 hash** (`bcda966be049a6f76455e3304b3a6973d59b909a3be0e74a9a753ab1e69b69e6`) across all 10 runs, guaranteeing ADR 0016 byte-identical repeat runs for completed scans regardless of `-p`:
+  - *Raw Hashes (10 runs, 10 distinct hashes):*
+    - Run 1: `e6899f81a15b66fb3fa18959ce08cf96c25ceb32885e168fa1805b629b4a50e1`
+    - Run 2: `a15dbf154433cfc042abb18268f41e82052513ba41aed43ababc605db1e8d7f3`
+    - Run 3: `7b6d5c5fb5e8b931922a6b8b49292d2421ad77b38376e6d68afac596d26a8508`
+    - Run 4: `6a1e69293a1778ef8b3fef2e22c53866f681dbb0ae47cd03a7497ed3947c88d5`
+    - Run 5: `0ad994db1d8c6440da01b11e61be037aec4a7f902c40b3cef1dddef6d7ec0331`
+    - Run 6: `74f504d2bfcf8f31326065ffae6c7b8a0db9fad42633c27a56be4d9e4302e61f`
+    - Run 7: `8141902bcd487e841627164cc1c7fbe42ccc2221f4f2d604d5e4aac26b9df6e8`
+    - Run 8: `7f43f75da0f4c88f0543023298c8bc03c12b0fc39086a72dbe970ae0b97a0b9c`
+    - Run 9: `e11f7d816c58a3c88f533d2c79ffb8f09429d2f2aaf751fc962c78e740633ebf`
+    - Run 10: `fe8c6959451c4024ac71502584d3beeb056c4f46a1565e5f274940579d7ee010`
+  - *Sorted Hashes (10 runs, 10 identical hashes):*
+    - Run 1: `bcda966be049a6f76455e3304b3a6973d59b909a3be0e74a9a753ab1e69b69e6`
+    - Run 2: `bcda966be049a6f76455e3304b3a6973d59b909a3be0e74a9a753ab1e69b69e6`
+    - Run 3: `bcda966be049a6f76455e3304b3a6973d59b909a3be0e74a9a753ab1e69b69e6`
+    - Run 4: `bcda966be049a6f76455e3304b3a6973d59b909a3be0e74a9a753ab1e69b69e6`
+    - Run 5: `bcda966be049a6f76455e3304b3a6973d59b909a3be0e74a9a753ab1e69b69e6`
+    - Run 6: `bcda966be049a6f76455e3304b3a6973d59b909a3be0e74a9a753ab1e69b69e6`
+    - Run 7: `bcda966be049a6f76455e3304b3a6973d59b909a3be0e74a9a753ab1e69b69e6`
+    - Run 8: `bcda966be049a6f76455e3304b3a6973d59b909a3be0e74a9a753ab1e69b69e6`
+    - Run 9: `bcda966be049a6f76455e3304b3a6973d59b909a3be0e74a9a753ab1e69b69e6`
+    - Run 10: `bcda966be049a6f76455e3304b3a6973d59b909a3be0e74a9a753ab1e69b69e6`
+- **Scope Limitation:** Timeouts and partial process failures are **outside the determinism guarantee**. If a scan times out or is aborted partway through, the set of partial matches emitted depends on OS process scheduling and thread completion order; repeated timed-out runs cannot be guaranteed byte-identical.
+- **Threading Options:**
+  - *Option 1 (Reviewer recommendation (not a decision)):* Allow default multi-threading for maximum scan throughput; rely on `:core` sorting for determinism.
+  - *Option 2:* Pass `-p 1` to force single-threaded execution.
+
+#### 9. Recording `yr` Version in Scan Reports
+- **Option A (Preserve Schema):** Do not record the `yr` version in `ScanReport`. Keeps public JSON contract v1 unchanged.
+- **Option B (Evidence Recording):** Record the detected `yr` version inside the `evidence` field of synthetic diagnostic findings (e.g. `yara-unavailable`).
+- **Option C (New Report Field):** Add `yaraVersion: String?` to `ScanReport`. Requires a formal revision of the public JSON contract (ADR 0006/ADR 0016) and a dedicated ADR.
+
+---
+
+### 4. Proposed `YaraScanner` Interface Shape in `core/yara`
+
+#### Decision 6 (Decided by developer): Scanner returns raw matches mapped by `:core`
+- **Decision:** `YaraScanner.scan` returns raw matches (`RawYaraMatch`), and `:core` maps them to domain `Finding`s.
+- **Reason:** Decouples the low-level bridge and process runner from Separ domain models and centralizes sanitization and UX formatting in `:core`.
+- **Sanitization:** `:core` applies defaults, caps matched evidence, and passes matched strings through `EvidenceSanitizer`. In addition, any diagnostic text from `yr` stderr printed by the CLI passes through `EvidenceSanitizer` (ADR 0016).
+- **Observed Output Shape in Option (a):**
+  - Empirical probe settled the `strings` vs `patterns` naming: both `--output-format ndjson` and `--output-format json` strictly use the field name **`"strings"`** for matched patterns (not `"patterns"`).
+  - In `ndjson`: each line emits a JSON object with top-level `path` (absolute path, e.g. `<TEMP_DIR>\\piece-0001.bin`) and `rules` (array of matched rules). Under each rule: `identifier` (rule name), `meta` (array of `[key, value]` pairs, preserving boolean, integer, and string types and retaining duplicate keys), `tags` (array of strings), and `strings` (array of matched patterns).
+  - In `json`: top-level emits `version` (e.g. `"1.23.0"`) and `matches` (array of matches). Under each match: `rule` (rule name), `file` (scanned file path), `meta` (JSON object dictionary, where duplicate keys collapse into a JSON array), `tags` (array of strings), and `strings` (array of matched patterns).
+  - In both formats: each element under `strings` contains `identifier` (string, e.g. `"$loader"`), `offset` (integer number, e.g. `0`), and `match` (string).
+  - **Deterministic Match Encoding (Observed):** Empirical probe evaluated all 256 byte values (`0x00..0xFF`) with `-s=2000 --output-format ndjson`. YARA-X strictly follows Rust's `std::ascii::escape_default`:
+    - Control characters: `0x09` -> `\t`, `0x0A` -> `\n`, `0x0D` -> `\r`.
+    - Printable ASCII (`0x20..0x7E`): emitted literally, except `0x22` (`"` -> `\"`), `0x27` (`'` -> `\'`), and `0x5C` (`\` -> `\\`).
+    - Control and non-ASCII bytes (`0x00..0x08`, `0x0B`, `0x0C`, `0x0E..0x1F`, `0x7F`, `0x80..0xFF`): encoded as `\xHH` with lowercase hex digits.
+    - **No Ambiguity:** Because literal backslash (`\`, `0x5C`) is *always* escaped as `\\`, literal byte sequences like `5C 78 34 31` (ASCII `\x41`) serialize as `"\\\\x41"` (parsed JSON: `\\x41`), while byte `0x41` emits literal `"A"` and byte `0x01` emits `\x01`. An in-memory decoder in `:core` unambiguously and deterministically decodes all 256 byte values. Zero bytes were undetermined.
+    - *Reviewer recommendation (not a decision):* Pass large `-s=N` (e.g. `-s=2000` or `-s=4096`; note that the `=` is required because `-s 50` is parsed by Clap as flag `-s` followed by positional argument `50`) to `yr scan` and perform preview capping deterministically in `:core` on decoded bytes first (e.g. at 120 or 256 characters), then escape and sanitize via `EvidenceSanitizer`, rather than relying on `yr`'s arbitrary text truncation marker (`... N more bytes`).
+  - Truncation marker: matched patterns longer than 120 characters truncate by default with `" ... N more bytes"` (e.g. `"AAAAAAAAAAAAAAAA... ... 30 more bytes"`), unless extended with `-s=N`.
+  - Condition-only rules: emit an empty array `"strings": []`.
+  - Pattern length: **no** explicit `length` field exists in `strings` in either output format.
+
+#### Interface Design Alternatives (Open Options, No Decision):
+
+##### Alternative A: Batch Scan Returning Run-Level Outcome with Lazy Entry Streaming (Reviewer recommendation (not a decision))
+`scan` consumes a lazy sequence of entry sources (`Sequence<YaraEntrySource>`), extracting each entry directly to a private temporary file on disk without buffering all uncompressed archive entries in JVM heap memory simultaneously. Runner executes `yr scan --output-format ndjson`. Returns a sealed run-level outcome (`YaraRunResult`) that carries both scan matches and an unscanned entries list (for entries affected by file locks, AV quarantine, or write errors). Public core types remain Android-neutral with no process exit codes:
+
+```kotlin
+package io.github.arshxm.separ.core.yara
+
+import java.io.InputStream
+
+interface YaraScanner {
+    fun scan(entries: Sequence<YaraEntrySource>): YaraRunResult
+}
+
+data class YaraEntrySource(
+    val name: String,
+    val openStream: () -> InputStream
+)
+
+sealed interface YaraRunResult {
+    data class Completed(
+        val matches: List<RawYaraMatch>,
+        val unscannedEntries: List<UnscannedEntry> = emptyList()
+    ) : YaraRunResult
+
+    data class Unavailable(
+        val reason: String
+    ) : YaraRunResult
+
+    data class IncompatibleVersion(
+        val detectedVersion: String,
+        val minimumVersion: String
+    ) : YaraRunResult
+
+    data class RulesRejected(
+        val message: String,
+        val file: String? = null,
+        val line: Int? = null
+    ) : YaraRunResult
+
+    /**
+     * Whole-run scan timeout occurred. Stderr timeout lines ([namedEntries]) are only a lower bound,
+     * not the full in-flight set, and may be empty under multi-threaded execution or silent timeouts.
+     * [requestedThreads] is null when using yr's default worker pool (derived from host CPU count);
+     * only when explicitly requested as 1 ([requestedThreads] == 1) does a single named entry prove
+     * that entry was the sole active file at cutoff.
+     */
+    data class Timeout(
+        val elapsedSeconds: Int,
+        val namedEntries: List<String>,
+        val partialMatches: List<RawYaraMatch>,
+        val requestedThreads: Int?
+    ) : YaraRunResult
+
+    data class Failed(
+        val message: String,
+        val detail: String? = null
+    ) : YaraRunResult
+}
+
+data class UnscannedEntry(
+    val entryName: String,
+    val reason: String
+)
+
+data class RawYaraMatch(
+    val ruleId: String,
+    val entryName: String,
+    val tags: List<String>,
+    val meta: List<YaraMetaEntry>,
+    val strings: List<RawPatternMatch>
+)
+
+data class YaraMetaEntry(
+    val key: String,
+    val value: YaraMetaValue
+)
+
+sealed interface YaraMetaValue {
+    data class StringValue(val value: String) : YaraMetaValue
+    data class IntValue(val value: Long) : YaraMetaValue
+    data class FloatValue(val value: Double) : YaraMetaValue
+    data class BoolValue(val value: Boolean) : YaraMetaValue
+    data class BytesValue(val value: List<Int>) : YaraMetaValue
+    data class Unknown(val raw: String) : YaraMetaValue
+}
+
+data class RawPatternMatch(
+    val identifier: String,
+    val offset: Long,
+    val match: String
+)
+```
+
+##### Observed `meta` Serialization in `ndjson`:
+- `StringValue`: Standard JSON string `"..."`. Observed for plain ASCII strings with spaces (`"plain ASCII with spaces"`), as well as literal UTF-8 strings without escape sequences (e.g. French `"café"`, Persian `"سلام دنیا"` in UTF-8 without BOM).
+- `IntValue`: Standard JSON integer; supports 64-bit signed integers (observed: `-42`, `9007199254740993`).
+- `FloatValue`: JSON floating-point number (observed: `3.14`).
+- `BoolValue`: JSON boolean (`true` / `false`).
+- `BytesValue`: JSON array of integer byte values `[u8]` (e.g. `[104, 101, 108, 108, 111, 32, 34, 119, 111, 114, 108, 100, 34]`). In YARA-X, any string metadata value containing escape sequences (`\"`, `\n`, `\t`, `\\`, `\xHH`) is serialized as an integer byte array rather than a JSON string. String-typed domain fields (`title`, `explanation`, `reference`, `severity`, `confidence`) in `:core` decode byte arrays as UTF-8; invalid UTF-8 bytes (e.g. from `\xFF` escapes) are replacement-decoded (U+FFFD) and sanitized. Rule files with a UTF-8 BOM (`EF BB BF`) trigger compiler syntax error `error[E001]` at 1:1.
+- `Unknown`: Fallback variant preserving raw JSON string if future engine versions introduce unexpected structures.
+
+##### Alternative B: Per-Entry Scan with Separate Engine Status Query
+`scan` is invoked iteratively per archive entry, returning an individual `EntryScanResult`. Engine availability and version are queried via a separate `engineStatus()` method. In JDK 17 ProcessBuilder, per-entry scan cost (148 rules, 72 B) is Median 37.80 ms direct / 40.51 ms shim, adding ~1.89–3.78 s for 50–100 files (in .NET: Median 28.15 ms direct, ~1.41–2.82 s). Launch-only floor is ~26.15 ms JDK / ~14.27 ms .NET.
+
+```kotlin
+package io.github.arshxm.separ.core.yara
+
+interface YaraScanner {
+    fun scan(entry: YaraEntrySource): EntryScanResult
+    fun engineStatus(): YaraEngineStatus
+}
+
+sealed interface EntryScanResult {
+    data class Success(
+        val matches: List<RawYaraMatch>
+    ) : EntryScanResult
+
+    data class Skipped(
+        val entryName: String,
+        val reason: String
+    ) : EntryScanResult
+
+    data class TimedOut(
+        val partialMatches: List<RawYaraMatch>
+    ) : EntryScanResult
+
+    data class Error(
+        val message: String
+    ) : EntryScanResult
+}
+
+data class YaraEngineStatus(
+    val isAvailable: Boolean,
+    val engineVersion: String?,
+    val errorMessage: String?
+)
+```
+
+*(Note: `getDisabledRules()` has been removed from all interface sketches. As verified in Section 2, YARA-X `ScanError::Timeout` is a unit variant without fields, and neither YARA-X nor `yr scan` provides per-rule timeout attribution).*
+
+#### Bad YARA Rule Handling:
+- **Reviewer Recommendation (not a decision): Scanner Returns `RulesRejected`:**
+  - When the scanner encounters a syntactically invalid or rejected YARA rule, `YaraScanner` returns `YaraRunResult.RulesRejected(message, file, line)`.
+  - The CLI mapping for this outcome is tracked as an open decision in Section 7 (recommended: exit code 1 naming rule file and line, matching ADR 0016 for invalid YAML rules).
+  - *CI Guard:* Running `yr check` in CI is the intended pre-release verification guard preventing broken rules from entering release bundles.
+  - *Exit-Code Boundary:* Exit-code policy resides strictly in the `:cli` module, never in `:core`.
+- **Alternative Considered: Skip Rule with Diagnostic Finding:**
+  - Suppress the broken rule and emit an informational finding (`yara-rule-error`).
+  - *Tradeoffs:* Conceals a broken detection rule behind a false "clean / no match" outcome, potentially missing real threats; requires per-rule validation before scanning, which `yr scan` cannot perform in a single pass without failing the entire run.
+
+#### Decision 5 (Decided by developer): Reporting when YARA does not run & timeouts
+- **Decision:** When the YARA engine is unavailable or disabled, the pipeline emits an informational heuristic finding without failing the scan.
+- **Reason:** Preserves the public JSON contract v1 (ADR 0016) without schema alterations while transparently informing analysts that static pattern checks were omitted.
+- **Unavailable Engine Finding:**
+  - Draft ID: `yara-unavailable` (draft wording, unapproved)
+  - `source = Source.HEURISTIC`, `severity = Severity.INFO`, `confidence = Confidence.MEDIUM` (engine absence is reliably determined at pipeline dispatch)
+  - `location = ""` (empty string)
+  - Draft Title: "YARA rules did not run"
+  - Draft Explanation: "The pattern-matching engine was not available, so YARA rules were not checked. Results cover the manifest, signing and archive checks only."
+  - Exit Code: Scan exits with code `0`. However, if an explicit `--yr <path>` is supplied by the user and fails to execute, the CLI exits with code `1`.
+- **Scan Timeout Finding (Observed Behavior & Recommendations):**
+  - Scanner does not throw on timeout; timeouts are emitted as findings.
+  - Empirical observation verified that when `yr scan -a <SECS>` times out:
+    1. Flag `-a <SECS>` enforces a whole-run timeout budget across the entire scan walk (`cli/src/commands/scan.rs at v1.23.0 lines 349–357`, `scanner.set_timeout`).
+    2. Matches completed prior to the abort are printed to stdout as valid JSON.
+    3. Diagnostic attribution on stderr provides only a lower bound of in-flight entries and may emit 0 path-form lines under default threads. (For the complete multi-series dataset and exact diagnostic counts across worker configurations, see the canonical table in Section 3.1.7).
+    4. The process terminates with exit code `0` (clean cutoff) OR exit code `1` (worker thread `SendError` unwrap panic when concurrent matches are sent after abort).
+  - **Reviewer Recommendation (not a decision): Interrupted Entry Attribution:**
+    - Parse stderr for `error: scanning "<path>": timeout`. Map `<path>` back to archive entry names into `namedEntries: List<String>`.
+    - Attribution rules:
+      - Set `location = "<interruptedEntryName>"` ONLY IF exactly one entry was named on stderr AND single-threaded execution was explicitly requested (`requestedThreads == 1` / `-p 1`) (**Observed (yr 1.23.0, 2026-11-13)**).
+      - In all other cases (multiple entries named, zero entries named, or `requestedThreads != 1` including null / default threads where multiple workers execute concurrently and a single entry on stderr does not prove it was the only active file), set `location = ""` (empty string).
+      - Evidence lists named entries prefixed with `"at least: ..."` (capped at 5 entries). If zero entries are named, evidence formats as `"Scan timed out within the time limit of about N seconds; no entries named on stderr; matches before timeout retained."`
+    - Emit `yara-scan-timeout`:
+      - Draft ID: `yara-scan-timeout` (draft wording, unapproved)
+      - `source = Source.HEURISTIC`, `severity = Severity.INFO`, `confidence = Confidence.MEDIUM`
+      - `location = "<interruptedEntryName>"` (if exactly 1 entry was named AND `requestedThreads == 1`; otherwise `""`)
+      - Draft Title: "YARA scan timed out"
+      - Draft Explanation: "The pattern-matching scan exceeded its allocated time limit and stopped while scanning. Subsequent archive entries may not have been scanned. This is a reason to look, not a conclusion."
+      - Draft Evidence: `"Scan timed out within the time limit of about N seconds; at least: piece-xxxx.bin, ...; matches before timeout retained."` (if zero entries named: `"Scan timed out within the time limit of about N seconds; no entries named on stderr; matches before timeout retained."`)
+    - Retain all matches completed prior to the timeout (observed: yr outputs them cleanly).
+    - Reviewer recommendation (not a decision): The evidence wording states `"within the time limit of about N seconds"` (not `"after N seconds"`) because the internal 1-second ticker resolution enforces an approximate deadline, and the JVM runner must add a grace period >= 1 s to `process.waitFor` to avoid premature forced process termination.
+  - **Alternatives with Tradeoffs (Open Options, No Decision):**
+    - *Alternative 1 (Run-level finding with empty location):* Set `location = ""` for `yara-scan-timeout`. Tradeoff: avoids attributing a whole-run cumulative timeout to whichever entry happened to be active when the timer expired, but loses visibility into where the scan halted.
+    - *Alternative 2 (Per-entry invocation with per-entry timeout):* Shell out to `yr scan` individually per entry (Option B). Tradeoff: provides true per-file timeout isolation at the scan spawn cost of Median 37.80 ms per entry in JDK 17 (~1.89–3.78 s overhead for 50–100 files; .NET: 28.15 ms / ~1.41–2.82 s).
+  - *Note on DESIGN.md 7.9:* The UI list of auto-disabled rules cannot be populated until upstream YARA-X provides per-rule timeout attribution.
+
+---
+
+### 5. YARA Meta to Finding Mapping and Conventions
+
+#### Decision 2 (Decided by developer): Mandatory `title` and `explanation` in rule metadata
+- **Decision:** YARA rules contributed to Separ must define `title` and `explanation` in their `meta` block, in addition to fields specified in Context.md section 5 (`author`, `date`, `description`, `reference`, `hash`, `severity`, `confidence`).
+- **Reason:** Guarantees that every finding carries an honest plain-language explanation and title conforming to Separ UX principles without engine-level synthesis.
+- **Technical Description:** `description` remains a concise technical one-liner.
+- **CI Rule Linter:** CI linting for YARA rules mirrors `RuleLintTest` (title under 60 characters, no forbidden buzzwords, suspicious rules end with "This is a reason to look, not a conclusion."). In addition, the rule linter rejects UTF-8 BOM in `.yar` / `.yara` files (observed compiler syntax error `error[E001]` at 1:1 expecting import statement or rule definition; rules must be UTF-8 without BOM).
+- **Runtime Fallback:** If an unlinted rule lacks these fields at runtime, default safely to:
+  - `title = rule.id`
+  - `explanation = "This rule matched pattern indicators in the file, but no detailed explanation was provided with the rule definition. This is a reason to look, not a conclusion."` (draft wording, marked unapproved).
+
+#### Decision 3 (Decided by developer): Match offsets formatted in `evidence`
+- **Decision:** Pattern match offsets are formatted in `evidence` using `0x` followed by uppercase hex (e.g. `0x1A40`). `location` remains strictly the archive entry name (e.g. `classes2.dex`).
+- **Reason:** Avoids mutating the `Finding.location` format and preserves ADR 0016 deterministic string sorting.
+- **Roadmap Note:** Introducing a structured offset field requires a dedicated ADR and contract decision prior to Milestone 4 (evidence viewer).
+
+#### Decision 4 (Decided by developer): Finding granularity and evidence capping
+- **Decision:** Granularity is exactly one `Finding` per matching rule per archive entry.
+- **Reason:** Prevents finding explosion while grouping related matched patterns for analyst triage.
+- **Evidence Capping:** Evidence lists matched patterns, capped at the first 5 offsets per pattern, followed by `"and N more"` (proposed adjustable default).
+
+#### Mapping Specification Table:
+
+| `Finding` Field | Source in YARA Match | Formatting / Transformation Rule |
+|---|---|---|
+| `id` | Rule identifier | String identifier directly from rule declaration (e.g. `Android_Example_Loader`). |
+| `title` | `meta.title` | Direct string value or UTF-8 decoded byte array (with replacement for invalid UTF-8). If missing or non-string/non-bytes (int/bool): fallback to `rule.id`. |
+| `source` | Static | Always `Source.YARA` for rule matches; `Source.HEURISTIC` for engine diagnostics. |
+| `severity` | `meta.severity` | Case-insensitive mapping from string or UTF-8 decoded byte array: `"info"` -> `Severity.INFO`, `"suspicious"` -> `Severity.SUSPICIOUS`, `"malicious"` -> `Severity.MALICIOUS`. If non-string/non-bytes or unrecognized: fallback to `Severity.INFO`. |
+| `confidence` | `meta.confidence` | Case-insensitive mapping from string or UTF-8 decoded byte array: `"low"` -> `Confidence.LOW`, `"medium"` -> `Confidence.MEDIUM`, `"high"` -> `Confidence.HIGH`. If non-string/non-bytes or unrecognized: fallback to `Confidence.LOW`. |
+| `location` | Target entry name | Archive entry relative path (e.g. `classes2.dex`, `lib/arm64-v8a/libpayload.so`). |
+| `evidence` | `strings` | Formatted as `$identifier at 0xOFFSET` (uppercase hex). Capped at first 5 offsets per pattern, then `"and N more"`. Matched strings sanitized via `EvidenceSanitizer`. Condition-only rules format as `"Rule matched on file conditions"`. |
+| `explanation` | `meta.explanation` | Direct string value or UTF-8 decoded byte array (with replacement for invalid UTF-8). If missing or non-string/non-bytes (int/bool): generic caution statement ending with "This is a reason to look, not a conclusion." |
+| `references` | `meta.reference` | Populated as a list of strings from string values or UTF-8 decoded byte arrays. Supports single string, whitespace/comma-delimited list, or multiple duplicate `reference` meta entries (preserved in order). Non-string/non-bytes entries ignored. |
+
+#### Invalid Metadata Handling (Options):
+- **Option 1 (Default with Evidence Note - Reviewer recommendation (not a decision)):** If `severity` or `confidence` contains an unrecognized or non-string/non-bytes value at runtime, fall back safely to `Severity.INFO` and `Confidence.LOW`, and append a diagnostic note to `evidence`: `"[Invalid severity/confidence in rule metadata; defaulted to INFO/LOW]"`. If `title` or `explanation` is missing or non-string/non-bytes, fall back to safe defaults (`rule.id` and standard caution text).
+- **Option 2 (Skip Rule with Finding):** Suppress the rule match and emit an informational finding notifying the analyst of corrupted rule metadata.
+
+#### Evidence Length Capping (Options):
+- Matched pattern string previews are capped on decoded bytes first, then escaped and sanitized via `EvidenceSanitizer.sanitizeSingleLine()`.
+- **Option 1 (120 characters):** Cap matched pattern string previews at 120 characters, matching YARA-X's default `--print-strings` limit.
+- **Option 2 (256 characters):** Cap matched pattern string previews at 256 characters to provide more context for long string matches.
+
+#### Synthetic Finding Definitions and Sort Order:
+1. **`yara-unavailable`:**
+   - `id`: `"yara-unavailable"`
+   - `title`: `"YARA rules did not run"`
+   - `source`: `Source.HEURISTIC`
+   - `severity`: `Severity.INFO`
+   - `confidence`: `Confidence.MEDIUM`
+   - `location`: `""` (empty string)
+   - `evidence`: `"YARA engine ('yr') was not found on PATH or via --yr"`
+   - `explanation`: `"The pattern-matching engine was not available, so YARA rules were not checked. Results cover the manifest, signing and archive checks only."` (draft wording, unapproved)
+   - `references`: `emptyList()`
+   - *ADR 0016 Sort Order:* Under `Severity.INFO` and `Confidence.MEDIUM`, an empty location string `""` sorts before named entry paths, placing `yara-unavailable` predictably at the head of the INFO/MEDIUM finding block.
+2. **`yara-scan-timeout`:**
+   - `id`: `"yara-scan-timeout"`
+   - `title`: `"YARA scan timed out"`
+   - `source`: `Source.HEURISTIC`
+   - `severity`: `Severity.INFO`
+   - `confidence`: `Confidence.MEDIUM`
+   - `location`: `"<interruptedEntryName>"` if exactly 1 entry was named on stderr AND `requestedThreads == 1` (`-p 1`); otherwise `""`
+   - `evidence`: `"Scan timed out within the time limit of about N seconds; at least: piece-xxxx.bin, ...; matches before timeout retained."` (if zero entries named: `"Scan timed out within the time limit of about N seconds; no entries named on stderr; matches before timeout retained."`)
+   - `explanation`: `"The pattern-matching scan exceeded its allocated time limit and stopped while scanning. Subsequent archive entries may not have been scanned. This is a reason to look, not a conclusion."` (draft wording, unapproved)
+   - `references`: `emptyList()`
+   - *ADR 0016 Sort Order:* Under `Severity.INFO` and `Confidence.MEDIUM`, findings sort by `location` then `id`. When `location` is populated with the single interrupted entry name under `-p 1` (e.g. `classes2.dex`), it groups alongside other findings for that entry; in all other cases (`""`), it sorts predictably at the head of the INFO/MEDIUM block.
+
+#### Sample Rule with Full Metadata Convention:
+
+```yara
+rule Android_Example_Loader {
+    meta:
+        author = "Security Researcher"
+        date = "2026-10-31"
+        title = "Loads code at runtime"
+        description = "Detects dynamic Dalvik class loading via DexClassLoader"
+        explanation = "This file references DexClassLoader, which lets an app load and run code that was not part of the original install. Many legitimate apps do this (plugins, updates), and many loaders do it to hide a second stage. This is a reason to look, not a conclusion." // draft, unapproved
+        reference = "https://attack.mitre.org/techniques/T1407/"
+        hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" // SHA-256 of empty byte array; placeholder, not a sample hash
+        severity = "suspicious"
+        confidence = "high"
+    strings:
+        $loader = "Ldalvik/system/DexClassLoader;" ascii
+    condition:
+        uint32(0) == 0x0A786564 and $loader
+}
+```
+*(Reference verified: [MITRE ATT&CK T1407: Download New Code at Runtime](https://attack.mitre.org/techniques/T1407/), excerpt: "adversaries may download and execute dynamic code after installation").*
+
+---
+
+### 6. Spike Plan for the Next Step
+
+#### Decision 7 (Decided by developer): Host-first build, physical arm64 device measurement
+- **Decision:** The spike will compile and test the Rust `cdylib` on the Windows host first, and execute latency/memory benchmarks on a physical arm64 Android device provided by the developer.
+- **Reason:** Ensures realistic timing and PSS memory metrics on target hardware without emulator translation distortions.
+
+*(Note on Decision 8: Decision number 8 is not used in this ADR.)*
+
+#### 6.1 Toolchain Prerequisites Checklist
+The developer installs toolchain components after approving this ADR; the agent never runs installers.
+- [ ] `rustup` with toolchain `stable-x86_64-pc-windows-msvc` (unverified footprint estimate: ~1.5 GB).
+- [ ] Microsoft Visual C++ Build Tools (MSVC `link.exe`, Windows SDK) (unverified footprint estimate: ~4–6 GB).
+- [ ] Android NDK r28 (unverified footprint estimate: ~3–4 GB).
+- [ ] `cargo-ndk` cargo extension (unverified footprint estimate: ~15 MB).
+- [ ] Rust Android targets (`aarch64-linux-android`, `x86_64-linux-android`) (unverified footprint estimate: ~300 MB each).
+- [ ] Physical 64-bit ARM Android test device: to be provided by developer.
+
+#### 6.2 Isolation Requirements
+- A standalone top-level directory `spike/` will house the prototype crate and test harnesses.
+- Excluding `spike/` from `settings.gradle.kts` guarantees that `./gradlew test` and `./gradlew build` ignore the directory.
+- Additional isolation requirements:
+  1. **`.gitignore` (Additive):** Ignore `spike/target/`, `spike/**/build/`, and native artifacts (`*.dll`, `*.so`).
+  2. **Forbidden-Files Check:** `./gradlew checkForbiddenFiles` must verify `spike/` contains zero committed APK, DEX, or native `.so` binaries.
+  3. **CI Safeguards:** GitHub Actions must not run `cargo` in the M1 JVM CI pipeline.
+
+#### 6.3 Measurement Hardware
+- **Android Emulator Limitation on Windows x86_64:** Per official Android documentation ([Configure hardware acceleration for the Android Emulator](https://developer.android.com/studio/run/emulator-acceleration#system-image), excerpt: *"Warning: AVDs that use ARM or MIPS system images cannot use VM acceleration"*), hardware acceleration (WHPX) requires host-to-guest architecture matching. Running an arm64 emulator image on an x86_64 Windows host relies on dynamic binary translation, which severely distorts CPU execution timing and resident memory measurements.
+- **Physical Device Requirement:** A physical 64-bit ARM Android device (connected via ADB) is required for realistic execution timing and PSS memory measurement.
+
+#### 6.4 Synthetic Fixture & Rule Bundle Strategy
+- **No live malware:**
+  - Synthetic DEX fixture: Programmatically generated valid DEX file (valid header, string pool, class defs, and dummy Dalvik bytecode) created in test code matching `$loader = "Ldalvik/system/DexClassLoader;"`.
+  - Synthetic rule bundle: 148 synthetic rules (matching DESIGN.md section 12 bundle target) generated programmatically in test code with varying string lengths and conditions to evaluate realistic bundle parsing and scanning overhead.
+
+#### 6.5 Cross-Architecture Serialization Check
+- Compile synthetic rule bundle on host x86_64 into `.yarc` format, deserialize on arm64 target (and vice versa).
+- Evaluate behavior both with and without `--features=pulley`.
+- **WASM Rebuild and Profiling Invariants (Documented in `lib/src/compiler/rules.rs at v1.22.0, Rules::deserialize`):**
+  - Deserialization rebuilds the WASM module from bytecode at load time (`wasm::runtime::Module::from_binary`) unless compiled with feature `native-code-serialization` (which is disabled by default in YARA-X).
+  - A rules-profiling mismatch fails deserialization with `SerializationError::InvalidWASM`: rules compiled with `rules-profiling` enabled cannot be deserialized by an engine without profiling enabled (and vice versa).
+- This is both a success criterion (validating that rule bundles can be compiled on CI and executed on mobile) and a stop condition if cross-architecture deserialization fails.
+
+#### 6.6 Success Criteria & ABI Targets (All Thresholds Unverified Proposals Until Measured)
+
+| Target Criterion | Measurable? | Meaningful? | Target Definition (All Thresholds Unverified Proposals Until Measured) |
+|---|---|---|---|
+| **arm64-v8a Binary & APK Footprint** | Yes | Yes | Unverified target proposal. Distinguishes: **< 10 MB compressed APK delta** vs **< 15 MB uncompressed stripped `.so` on disk**. Measured using `apktool` / `zipinfo`. |
+| **Packaging Strategy Impact** | Yes | Yes | Universal APK (multiplying native library footprint across ABIs) vs per-ABI splits for GitHub releases. |
+| **Scan Latency on Fixture** | Yes | Partially | Unverified target proposal. Disambiguates cold-start vs steady-state: <br>1. *Cold-start initialization* (load library + deserialize bundle + WASM module rebuild): **< 500 ms** (unverified target; includes measuring WASM compilation overhead from bytecode if `native-code-serialization` is disabled). <br>2. *Steady-state scan throughput* on 10 MB synthetic DEX: **< 100 ms** (>100 MB/s) (unverified target). Measured over 10 warm-up runs with `System.nanoTime()`. |
+| **Peak Memory Usage** | Yes | Partially | Unverified target proposal. Disambiguates native RSS vs total process PSS: native RSS increase **< 50 MB** above baseline, and total Android process PSS **< 150 MB** (unverified target) measured via `dumpsys meminfo` on a physical arm64 device. |
+
+#### 6.7 Stop Conditions (Triggering Fallback to Option a/a2 or d)
+*(Note: Footprint and memory limits below are unverified proposals until measured).*
+1. Stripped `arm64-v8a` binary size exceeds 15 MB uncompressed (unverified proposal until measured).
+2. Cross-architecture serialized rule bundle fails to deserialize across x86_64 and arm64.
+3. Cross-compilation via `cargo-ndk` requires patching YARA-X core crates.
+4. Total process PSS exceeds 250 MB on mobile devices or triggers OOM kills (unverified proposal until measured).
+5. Rust panics or memory faults cannot be trapped inside the bridge, leading to host process aborts.
+
+---
+
+### 7. Follow-up Steps, Extensions, Open Questions, and Real Architectural Concerns
+
+#### Decision 9 (Decided by developer): `manifest-malformed` wording & golden tests
+- **Planned Wording Change:** Append `"This is a reason to look, not a conclusion."` to `manifest-malformed` explanation in `core`. (Planned change; no code edit in this docs step).
+- **Follow-up Step ("wording golden tests"):**
+  1. Update `manifest-malformed` explanation string in `ManifestParser.kt`.
+  2. Replace substring assertions in `ManifestParserTest` with full-text assertions.
+  3. Add exact full-text and location assertions for all 6 ADR 0015 extraction anomaly findings and `manifest-malformed`.
+  4. Ensure finding locations (`location`) are covered in the golden test scope.
+
+#### Decision 10 (Decided by developer): ADR 0016 CLI extension for `--yr`
+- ADR 0017 adds the CLI option `--yr <path>` and an exit-1 failure case to ADR 0016, with zero alterations to existing CLI behavior:
+  - If an explicit `--yr <path>` is supplied by the user and fails to execute (binary missing, permission denied, or unexecutable): CLI exits with code `1`.
+
+#### Open Questions from Decision 10 (Options with Reviewer Recommendations):
+1. **Rule Directory Interaction with `--rules <dir>`:**
+   - *Option A:* `--rules <dir>` specifies a unified directory containing both YAML and YARA rule files.
+   - *Option B:* Separate CLI flags: `--rules <dir>` for YAML rules (preserving ADR 0016) and a dedicated `--yara-rules <dir>` for YARA rules.
+   - *Option C:* If bundled rules are embedded in the CLI jar, extract them to a temporary execution cache directory so `yr` can read them from disk.
+   - *Reviewer recommendation (not a decision):* Option B (`--rules` stays YAML-only; new `--yara-rules <dir>`; Option C is not applicable while no rules are bundled).
+2. **Bundled YARA Rules in M2 CLI JAR:**
+   - *Option A:* Ship an initial curated set of Android YARA rules in the M2 CLI jar resources.
+   - *Option B:* Ship zero bundled YARA rules in the M2 jar, relying strictly on `--yara-rules <dir>` and synthetic test fixtures until rule licensing is decided in M3.
+   - *Reviewer recommendation (not a decision):* Option B (zero bundled YARA rules in M2 jar; synthetic fixtures only; rule license undecided until M3).
+3. **Behavior When Explicit `--yr <path>` Does Not Exist:**
+   - *Option A:* Treat as a runtime execution failure: exit code `1` (consistent with an unreadable rule directory or unreadable APK).
+   - *Option B:* Treat as a command-line usage error: exit code `2` (consistent with unrecognized flags or invalid flag arguments).
+   - *Reviewer recommendation (not a decision):* Option A (explicit `--yr <path>` that does not exist: exit 1, consistent with Decision 10).
+4. **Bad YARA Rule Handling:**
+   - *Option A:* CLI maps `YaraRunResult.RulesRejected` to exit code `1`, printing diagnostic text to stderr naming the broken rule file and line number (matching ADR 0016 for invalid YAML rules).
+   - *Option B:* Skip the broken rule and emit a diagnostic finding (`yara-rule-error`), continuing scan of remaining rules. (Tradeoff: conceals broken detection rules and risks missing real threats).
+   - *Reviewer recommendation (not a decision):* Option A (RulesRejected -> exit 1, stderr names rule file and line; observed `yr` aborts whole run on one bad rule; `yr check` in CI is guard).
+5. **Minimum Compatible Version Policy:**
+   - *Option A:* Keep `v1.22.0`, labeled unverified (since host has `1.23.0` installed and `1.22.0` was not re-probed).
+   - *Option B:* Raise minimum compatible version to `v1.23.0`, matching the verified WinGet package and empirically tested binary on the host.
+   - *Option C:* Developer installs `v1.22.0` on host and it is re-probed.
+   - *Reviewer recommendation (not a decision):* Option B (minimum `yr 1.23.0`, the only probed version).
+
+- **Reviewer recommendation (not a decision) on `yara-unavailable` gating:** With no `--yara-rules` supplied, the YARA stage does not run and emits no `yara-unavailable` finding; `yara-unavailable` is emitted only when `--yara-rules` is explicitly supplied and `yr` cannot run (keeps ADR 0016 golden JSON output unchanged). Flagged as a narrow reading of Decision 5 for developer confirmation.
+
+#### Real Architectural Concerns and Tradeoffs
+
+Rather than an uncritical checklist, the following genuine architectural tensions and operational risks are identified:
+
+1. **Throughput, Fast Paths, and Process Spawning Latency:**
+   - *Measurement Notes:* PowerShell 5.1 `Start-Process -Wait` adds ~1 s per call due to internal polling; timings reported in this ADR use `System.Diagnostics.Process` / JDK `ProcessBuilder` with high-resolution timers.
+   - *Throughput with Unconstrained Rules:* With 148 rules lacking filesize/header constraints against non-sparse random bytes, scan execution scales with file size:
+     - Hits fixture (72 B): Median **37.5 ms** (min 35 ms, max 57 ms; `-p 1` median 33.5 ms), representing fixed process invocation and engine initialization overhead.
+     - Net incremental scaling: 10 MB random file adds ~14.5 ms net scan time (52 ms total); 200 MB random file adds ~328.5 ms net scan time (366 ms total). Derivation: `(366 - 52) ms / (200 - 10) MB = 314 ms / 190 MB ≈ 1.65 ms/MB (~605 MB/s net scanning throughput)`; labeled as a two-point estimate on random data once fixed process launch overhead is amortized. Pseudo-random data is a best-case baseline for literal pattern scanning because the Aho-Corasick automaton rarely branches into candidate verification on pseudo-random byte streams.
+   - *Fast-Path Filters:* Upstream source inspection (`lib/src/compiler/rules.rs at v1.23.0`) implements per-pattern skip checks keyed by PatternId (filesize bounds and header constraints). Between v1.22.0 and v1.23.0, upstream `rules.rs` has git diff numstat 21/20 additions/deletions and hunk offsets summing to +1; lines 180–206 are identical in both tags. The corresponding getter functions expose these mappings for rule analysis. These are per-pattern skip checks mapped per `PatternId`: if a file does not satisfy the constraint for pattern `$a`, YARA-X skips evaluating `$a` on that file, saving pattern matching effort (it does not terminate traversal).
+   - *Slow-Pattern Evaluation (Empirical, 2026-11-20):* The compiler warning `warning[slow_pattern]` was evaluated on a 200 MB random file (5 runs each, `yr` 1.23.0) comparing regex `/[a-zA-Z0-9]{16,32}/` against a literal string:
+     - Regex rule emitted compiler warning:
+       ```
+       warning[slow_pattern]: slow pattern
+        --> rule_slow_regex.yar:3:9
+         |
+       3 |         $re = /[a-zA-Z0-9]{16,32}/
+         |         -------------------------- this pattern may slow down the scan
+       ```
+     - Timings (5 runs): Regex scanned at median **1700 ms** (min 1655 ms, max 1779 ms, ~118 MB/s), whereas the literal string scanned at median **166 ms** (min 149 ms, max 380 ms, ~1200 MB/s)—a 924% (~10x) scan duration increase on a 200 MB random-byte file. The compiler warning accurately flags patterns that degrade scan throughput.
+   - *Process Spawn and Scan Latency:* Interleaved execution benchmark (30 alternating pairs, run 1 warm-up reported separately):
+     - *Launch-only floor (`yr --version`):*
+       - JDK 17 `ProcessBuilder`: Direct median **26.15 ms** (avg 30.55 ms, min 25.22 ms, max 105.74 ms; run 1 warm-up: 33.86 ms); WinGet shim median **29.30 ms** (avg 33.77 ms, min 28.01 ms, max 120.75 ms; run 1 warm-up: 30.94 ms).
+       - .NET `System.Diagnostics.Process`: Direct median **14.27 ms** (avg 15.64 ms, min 13.81 ms, max 51.94 ms; run 1 warm-up: 21.20 ms); WinGet shim median **17.04 ms** (avg 17.13 ms, min 16.61 ms, max 18.88 ms; run 1 warm-up: 18.94 ms).
+     - *Full per-entry scan call (`yr scan` 148 rules on 72 B file):*
+       - JDK 17 `ProcessBuilder`: Direct median **37.80 ms** (avg 42.63 ms, min 36.63 ms, max 129.91 ms; run 1 warm-up: 39.60 ms); WinGet shim median **40.51 ms** (avg 44.20 ms, min 39.21 ms, max 115.56 ms; run 1 warm-up: 42.93 ms).
+       - .NET `System.Diagnostics.Process`: Direct median **28.15 ms** (avg 56.50 ms, min 25.56 ms, max 137.45 ms; run 1 warm-up: 47.30 ms); WinGet shim median **31.76 ms** (avg 61.83 ms, min 28.56 ms, max 198.17 ms; run 1 warm-up: 48.29 ms).
+     - *Totals across 50–100 entries:* In JDK 17, per-entry scan invocation adds **~1.89–3.78 seconds** direct (50 * 37.80 ms ≈ 1.89 s; 100 * 37.80 ms ≈ 3.78 s using medians; ~2.13–4.26 s using direct average of 42.63 ms) or **~2.03–4.05 seconds** via WinGet shim (50 * 40.51 ms ≈ 2.03 s; 100 * 40.51 ms ≈ 4.05 s using medians; ~2.21–4.42 s using shim average of 44.20 ms). In .NET, totals are ~1.41–2.82 s direct. Benchmark harness notes: JDK 17 benchmark discarded stdout (`ProcessBuilder.Redirect.DISCARD`) to isolate process launch and scan execution from stream copy overhead. The 72 B benchmark rule bundle consisted of 148 synthetic rules declaring `condition: true` (`rule synth_001 { condition: true }` through `rule synth_148 { condition: true }`), where every rule matched the file (rather than 3 literal matches). Across 30 benchmark runs, exact counts of runs exceeding 70 ms were: JDK 17 direct: exactly 2 of 30 runs (Run 11: 129.91 ms, Run 20: 76.77 ms); JDK 17 shim: exactly 2 of 30 runs (Run 17: 115.56 ms, Run 23: 72.23 ms); .NET direct: exactly 11 of 30 runs (max 137.45 ms); .NET shim: exactly 9 of 30 runs (max 198.17 ms). While viable, batch invocation remains faster and enables multi-threaded parallel scanning.
+2. **Timeout Behavior, Failure Reporting, and Match Encoding:**
+   - *Timeout Enforcement & Exit Codes:* Flag `-a <SECS>` enforces a **whole-run timeout budget** across the entire scan walk (`cli/src/commands/scan.rs at v1.23.0 lines 349–357`, `scanner.set_timeout`). When the budget expires, traversal terminates with exit code `0` (clean cutoff) OR exit code `1` (if an in-flight worker thread panics on `SendError` when sending matches during abort [Inference] at `cli/src/commands/scan.rs at v1.23.0, NdjsonOutputHandler::on_file_scanned` line 960 in NDJSON mode, or historical line 899 in `TextOutputHandler::on_file_scanned` in text mode). If rules produce no matches during cutoff, workers never send match info and exit cleanly with code `0`.
+   - *Timeout Diagnostic Semantics & Engine Bounds [Inference]:* That bare `error: timeout` lines mean a file was picked up after the whole-run budget expired (where `scan.rs` returns context-free `ScanError::Timeout`), while path-form lines mean a file was interrupted mid-scan, is an [Inference]. That `-a <SECS>` is not a hard bound on large entries because the deadline is only checked at periodic scan checkpoints is an [Inference]. *Reviewer recommendation (not a decision):* JVM process grace period should scale with the largest archive entry rather than a fixed 1 s.
+   - *Attribution Datasets across Thread Configurations:* Stderr diagnostic attribution provides only a lower bound of in-flight entries and may emit 0 path-form lines under default threads. (For the complete multi-series dataset across thread configurations, see the canonical table in Section 3.1.7).
+   - *Scoped Early-Exit Correlation:* In fresh 60-run empirical measurements (Table 1), early cutoff (< 2000 ms: 1328–1668 ms) occurred strictly in Series D [3 of 10 runs, 30%], and all 3 early runs exhibited exit code 1 with worker panics at `scan.rs:960:46`. Across Series A, B, C, E, and F across 50 runs, zero runs exited early, zero panics occurred (0%), and all 50 runs completed with exit code 0. That the heavy regex fixture is uninterruptible during evaluation within PikeVM/automata execution is an [Inference].
+   - *Consequence & Failure Distinction:* Per-file I/O failures (locked files `os error 32`, missing files `os error 2`) exit with code `0` and appear exclusively on stderr as `error: scanning "<path>": ...` or `error: can't open <path>: ...`. Whole-run timeouts, however, exit with code `0` or code `1` (on worker panic).
+   - *Parsing Invariants:*
+     - Parsers must key strictly on the `error: scanning "<path>":` prefix and trailing `(os error N)` codes for I/O errors.
+     - Parsers must recognize both `error: scanning "<path>": timeout` and bare `error: timeout` lines, as well as worker `SendError` panic diagnostics.
+     - Partial stdout lines up to the abort are valid JSON objects (0 invalid JSON lines across all benchmark runs) and must be retained.
+   - *Reviewer recommendation (not a decision) on Disambiguating Exit Code 1:* Both rule compilation errors and timeout worker panics exit with code `1`. To prevent mis-mapping a timeout panic to `YaraRunResult.RulesRejected`, the runner must enforce strict diagnostic precedence:
+     1. Inspect stderr for compiler error indicators (`error[E` prefix; note that compiler warnings also emit `-->`, so `-->` is not sufficient to indicate rejected rules) -> map to `YaraRunResult.RulesRejected(message, file, line)`. Compiler errors take strict precedence over subsequent timeout or panic signals.
+     2. Else inspect stderr for timeout signals (`error: scanning "<path>": timeout`, bare `error: timeout`, or worker thread panic on `SendError`) or check whether completed entries are incomplete -> map to `YaraRunResult.Timeout(...)`, retaining partial matches parsed from stdout.
+     3. Else (generic or unknown failure without compiler errors or timeout signals) -> map to `YaraRunResult.Failed(message, exitCode)`.
+   - *Match Decoding and Capping:* YARA-X serializes string matches using Rust's `std::ascii::escape_default`. Because literal backslash is always escaped as `\\`, there is zero ambiguity between raw bytes and escaped sequences; an in-memory decoder in `:core` deterministically decodes all 256 byte values. *Reviewer recommendation (not a decision):* Pass large `-s=N` (e.g. `-s=2000` or `-s=4096`; note that the `=` is required because `-s 50` is parsed by Clap as flag `-s` followed by positional argument `50`) to `yr scan` and perform preview capping deterministically in `:core` on decoded bytes first (at 120 or 256 characters), then escape and sanitize via `EvidenceSanitizer`, rather than relying on `yr`'s arbitrary text truncation marker (`... N more bytes`).
+3. **WASM Module Rebuild at Deserialization (Cold-Start Latency):**
+   - *Concern:* Upstream source reading (`lib/src/compiler/rules.rs at v1.23.0, Rules::deserialize`) reveals that deserializing a precompiled rule bundle (`.yarc`) rebuilds the Cranelift/WASM module from raw bytecode at load time (`wasm::runtime::Module::from_binary`) unless compiled with feature `native-code-serialization` (disabled by default in upstream YARA-X).
+   - *Impact:* Precompiling rules avoids textual parsing and AST validation, but does not bypass bytecode-to-machine-code compilation on the target device. Mobile cold-start benchmarking in Milestone 4 must measure both deserialization time and WASM build time. Furthermore, a `rules-profiling` mismatch between compiler and engine triggers `SerializationError::InvalidWASM` and rejects the bundle.
+4. **Engine Version Drift and Binary Serialization Incompatibility:**
+   - *Concern:* Precompiled binary rule bundles (`.yarc`) are tightly coupled to the exact engine version. YARA-X embedded `const SERIALIZATION_VERSION: u32 = 8;` at tag v1.22.0 (`lib/src/compiler/rules.rs at v1.22.0, SERIALIZATION_VERSION`), which incremented to version `12` in v1.23.0 (`lib/src/compiler/rules.rs at v1.23.0, SERIALIZATION_VERSION`).
+   - *Tradeoff:* Shipping precompiled `.yarc` bundles for CLI integration introduces immediate failure (`SerializationError::InvalidVersion`) whenever the user's host `yr` binary updates. Using text rules (`.yar` / `.yara`) for desktop CLI execution completely eliminates version coupling with negligible parsing overhead (~31 ms total process execution).
+5. **Antivirus Interference and File Locking (Windows Defender):**
+   - *Concern:* On Windows hosts, real-time endpoint protection (Windows Defender / Microsoft Defender for Endpoint) monitors user temp directories. During empirical probing with Defender active, 0 synthetic probe files were quarantined or locked. However, when Separ extracts real malware pieces or suspicious payloads into cleartext temporary files, antivirus scanners may quarantine, lock, or delete the files asynchronously.
+   - *Consequence:* `yr scan` or JVM file deletion in `finally` may fail with `AccessDeniedException` or file-not-found errors. Mitigated by `--temp-dir` configuration and graceful exception containment in `:core` (mapping locked entries to `unscannedEntries`).
+
+#### Unverified Items Pending Implementation Measurement:
+The following items remain unverified engineering proposals or platform limits pending physical target measurement:
+1. *Mobile compilation overhead:* On-device rule compilation CPU, memory, and battery overhead remain an unverified engineering rationale until measured on physical Android hardware in Milestone 4.
+2. *Native binary memory footprint on Android:* Memory targets (< 50 MB native RSS increase, < 150 MB total process PSS) are unverified design targets until profiled via `dumpsys meminfo` on a physical 64-bit ARM device.
+3. *Multi-threaded scheduling variations:* Thread scheduling differences across POSIX / Linux / macOS hosts under default worker counts remain unmeasured; only Windows 8-core host behavior was empirically verified.
+4. *Windows memory limits:* Process memory limits cannot be capped via standard JVM `ProcessBuilder` without Windows Job Objects (`CreateJobObject`).
+
+#### Agent Observations (Agent opinion, not a decision):
+- **16 KB Page Alignment Scope:** Per official Android Developer Documentation ([Support 16 KB page sizes](https://developer.android.com/guide/practices/page-sizes)): *"Beginning with Android 15, Android supports devices that are configured to use a page size of 16 KB."* Native libraries in apps targeting Android 15 (API 35) or running on 16 KB devices must have ELF segments aligned to 16 KB. NDK r28 and higher compiles with 16 KB alignment by default. NDK r27 can compile with 16 KB alignment using `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384`. NDK r26 and earlier default to 4 KB alignment.
+- **Panic Containment Boundary:** Per official Rust Documentation ([`std::panic::catch_unwind`](https://doc.rust-lang.org/std/panic/fn.catch_unwind.html)): *"It is currently undefined behavior to unwind from Rust code into foreign code"*. `catch_unwind` only catches unwinding panics. The panic strategy is configured in `Cargo.toml` under `[profile.release]` via `panic = "unwind"` (the default). If `panic = "abort"` is set, or if fatal process faults (stack overflow, segmentation faults, out-of-memory aborts) occur, `catch_unwind` does not catch them and the host process terminates immediately.
+- **DEX Module Incompatibility:** Per official YARA-X Documentation ([DEX module documentation](https://github.com/VirusTotal/yara-x/blob/main/site/content/docs/modules/dex.md)): *"This module has been designed from scratch and is not compatible with the original YARA dex module."* Legacy third-party community rules cannot be imported without syntax rewriting.
+
+
 

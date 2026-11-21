@@ -29,7 +29,7 @@ This is a living status document tracking the current progress of `Separ`. It is
   - Duplicate central directory entry names (both copies retained in `ExtractedArchive.entries`)
   - Path traversal entry names (`../`)
 - Tested and rejected `net.dongliu:apk-parser:2.6.10` due to fatal crashes on malformed archives and unmaintained status since September 2020.
-- Evaluated and adopted `io.github.reandroid:ARSCLib:1.4.0` (active release July 2, 2026; Apache-2.0 license) solely for decoding raw binary `AndroidManifest.xml` bytes (ADR 0008). Tested on malformed AXML chunks.
+- Evaluated and adopted `io.github.reandroid:ARSCLib:1.4.0` (active release July 1, 2026; Apache-2.0 license) solely for decoding raw binary `AndroidManifest.xml` bytes (ADR 0008). Tested on malformed AXML chunks.
 - Built `ResilientZipExtractor` in `core/extract` with two-stage recovery (Central Directory walk + sequential Local File Header scan fallback) and configurable ZIP-bomb defenses (ADR 0007).
 - Supported structured extraction anomalies (`ExtractionAnomaly`: `FakeEncryption`, `HeaderMismatch`, `DuplicateEntry`, `PathTraversal`, `CompressionRatioExceeded`) and duplicate entry retention in `ExtractedArchive`.
 - Pinned `com.android.tools.build:apksig:8.11.1` (~495 KB jar, zero dependencies) for signature analysis (ADR 0009).
@@ -73,7 +73,7 @@ This is a living status document tracking the current progress of `Separ`. It is
   7. `vuln-cleartext-traffic.yaml` (info/high): "Unencrypted network traffic is allowed"
   8. `vuln-exported-component-no-permission.yaml` (info/high): "Component open to other apps without a permission"
   9. `vuln-low-target-sdk.yaml` (info/medium): "Built for an older version of Android"
-- Implemented `RuleEvaluator` in `core/rules`:
+- Implemented `RuleEvaluator` in `core/rules` (ADR 0013):
   - Granularity: Component rules produce one `Finding` per matching component; other rules produce one per rule.
   - Component evidence explicitly states whether exported was explicit or implied by an intent filter or platform default.
   - `permission: none` semantics: For `<provider>`, requires absence of `permission`, `readPermission`, and `writePermission`. For other components, requires absence of `permission`.
@@ -128,7 +128,7 @@ This is a living status document tracking the current progress of `Separ`. It is
    - [ ] `vuln-low-target-sdk`: Needs verified reference mapping for legacy targetSdk platform risks (currently empty `references: []`).
 3. **Known-Good-Certificate Comparison Rule:** Deferred to a later milestone (requires external certificate trust store / hash data file).
 4. **Default Compression Ratio:** 100:1 non-fatal tag, recalibrate in M2.
-5. **YARA Engine (M2/M4):** YARA-X via Rust/JNI bridge vs alternative engine.
+5. **YARA Engine:** Decided: YARA-X reached through a Rust bridge; Android bridge built at M4/M6; implementation details and spike plan pending ADR 0017 approval.
 6. **Activity Log (M7):** Baseline methodology and sampling intervals.
 7. **SignerConfig Builder Deprecations (TODO):** Address `ApkSigner.SignerConfig.Builder` deprecation warnings in `ApkSigBehaviorTest` and `SignatureInspectorTest`.
 8. **App Module Package (TODO):** `app/` still uses the template package `com.not.separ` and contains `ExampleUnitTest.kt`; must migrate to `io.github.arshxm.separ` before M4.
