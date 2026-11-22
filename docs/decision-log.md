@@ -437,7 +437,7 @@ All facts listed below are verified from official project repositories, document
 - **Decision:** The JVM CLI shells out to the external `yr` binary.
 - **Reason:** Avoids bundling native binaries or adding Rust/MSVC toolchain requirements to M2 CLI builds.
 - **Path Resolution:** The CLI resolves `yr` via an explicit `--yr <path>` argument or system `PATH`.
-- **Version Policy:** Minimum compatible version policy is pending verification; see Open Question 5.
+- **Version Policy:** Minimum compatible version is 1.23.0 (the only probed version; Decided by developer, 2026-11-22; see Section 7 Question 5).
 - **Test Isolation:** Default `./gradlew test` uses a fake `YaraScanner` implementation and never executes `yr`. Integration tests executing real `yr` live in a dedicated Gradle task `yaraIntegrationTest`, completely decoupled from default `test`.
 - **Android Roadmap:** The Android Rust `cdylib` remains a spike for Milestone 4 / Milestone 6. Once built, a parity test suite will run the same synthetic fixtures through both execution paths.
 - **Works on Windows?** Yes. Precompiled `yr.exe` is distributed via GitHub releases and winget (`VirusTotal.YARA-X`). No local compiler or build toolchain is required.
@@ -545,7 +545,7 @@ On Windows hosts, `yr scan` emits file paths using Windows path separators (obse
 
 #### 6. Detection of Engine Availability and Version Verification
 - **Availability Check:** Execute `yr --version` via `ProcessBuilder`. If the executable is not found on PATH or via `--yr`, catch `IOException` and mark the engine as unavailable.
-- **Version Verification:** Parse stdout (observed format: `yara-x-cli 1.23.0`). Verify that the reported version meets or exceeds the minimum compatible version (see Open Question 5). If below the threshold, report engine incompatibility.
+- **Version Verification:** Parse stdout (observed format: `yara-x-cli 1.23.0`). Verify that the reported version meets or exceeds the minimum compatible version (1.23.0; Decided by developer, 2026-11-22; see Section 7 Question 5). If below the threshold, report engine incompatibility.
 
 #### 7. Timeout and Process Limit Controls
 - **Scan Timeout:** Flag `-a <SECS>` enforces a **whole-run timeout budget** across the entire scan walk (`cli/src/commands/scan.rs at v1.23.0 lines 349–357`: `if let Some(timeout) = timeout { if let Some(timeout) = timeout.checked_sub(elapsed_time) { scanner.set_timeout(timeout) } else { return Err(Error::from(ScanError::Timeout)) } }`). In addition, wrap the JVM process wait with a timeout (`process.waitFor(timeoutSeconds + gracePeriod, TimeUnit.SECONDS)`, where `gracePeriod` should scale with the largest entry). If the process hangs, execute `process.destroyForcibly()`. 
@@ -831,7 +831,7 @@ data class YaraEngineStatus(
 #### Bad YARA Rule Handling:
 - **Reviewer Recommendation (not a decision): Scanner Returns `RulesRejected`:**
   - When the scanner encounters a syntactically invalid or rejected YARA rule, `YaraScanner` returns `YaraRunResult.RulesRejected(message, file, line)`.
-  - The CLI mapping for this outcome is tracked as an open decision in Section 7 (recommended: exit code 1 naming rule file and line, matching ADR 0016 for invalid YAML rules).
+  - The CLI mapping for this outcome: exit code 1 naming rule file and line, matching ADR 0016 for invalid YAML rules; yr check in CI is the guard (Decided by developer, 2026-11-22; see Section 7 Question 4).
   - *CI Guard:* Running `yr check` in CI is the intended pre-release verification guard preventing broken rules from entering release bundles.
   - *Exit-Code Boundary:* Exit-code policy resides strictly in the `:cli` module, never in `:core`.
 - **Alternative Considered: Skip Rule with Diagnostic Finding:**
@@ -1030,7 +1030,7 @@ The developer installs toolchain components after approving this ADR; the agent 
 
 ---
 
-### 7. Follow-up Steps, Extensions, Open Questions, and Real Architectural Concerns
+### 7. Follow-up Steps, Extensions, Decisions on Decision 10 Questions, and Real Architectural Concerns
 
 #### Decision 9 (Decided by developer): `manifest-malformed` wording & golden tests
 - **Planned Wording Change:** Append `"This is a reason to look, not a conclusion."` to `manifest-malformed` explanation in `core`. (Planned change; no code edit in this docs step).
@@ -1044,31 +1044,37 @@ The developer installs toolchain components after approving this ADR; the agent 
 - ADR 0017 adds the CLI option `--yr <path>` and an exit-1 failure case to ADR 0016, with zero alterations to existing CLI behavior:
   - If an explicit `--yr <path>` is supplied by the user and fails to execute (binary missing, permission denied, or unexecutable): CLI exits with code `1`.
 
-#### Open Questions from Decision 10 (Options with Reviewer Recommendations):
+#### Decisions on Questions from Decision 10 (Decided by developer):
 1. **Rule Directory Interaction with `--rules <dir>`:**
    - *Option A:* `--rules <dir>` specifies a unified directory containing both YAML and YARA rule files.
    - *Option B:* Separate CLI flags: `--rules <dir>` for YAML rules (preserving ADR 0016) and a dedicated `--yara-rules <dir>` for YARA rules.
    - *Option C:* If bundled rules are embedded in the CLI jar, extract them to a temporary execution cache directory so `yr` can read them from disk.
-   - *Reviewer recommendation (not a decision):* Option B (`--rules` stays YAML-only; new `--yara-rules <dir>`; Option C is not applicable while no rules are bundled).
+   - *Decided by developer:* Option B. `--rules` stays YAML-only (ADR 0016 unchanged); new `--yara-rules <dir>` for YARA rules (Option C is not applicable while no rules are bundled).
+   - Decided by developer, 2026-11-22.
 2. **Bundled YARA Rules in M2 CLI JAR:**
    - *Option A:* Ship an initial curated set of Android YARA rules in the M2 CLI jar resources.
    - *Option B:* Ship zero bundled YARA rules in the M2 jar, relying strictly on `--yara-rules <dir>` and synthetic test fixtures until rule licensing is decided in M3.
-   - *Reviewer recommendation (not a decision):* Option B (zero bundled YARA rules in M2 jar; synthetic fixtures only; rule license undecided until M3).
+   - *Decided by developer:* Option B. Zero bundled YARA rules in the M2 CLI jar; synthetic fixtures only; rule license undecided until M3.
+   - Decided by developer, 2026-11-22.
 3. **Behavior When Explicit `--yr <path>` Does Not Exist:**
    - *Option A:* Treat as a runtime execution failure: exit code `1` (consistent with an unreadable rule directory or unreadable APK).
    - *Option B:* Treat as a command-line usage error: exit code `2` (consistent with unrecognized flags or invalid flag arguments).
-   - *Reviewer recommendation (not a decision):* Option A (explicit `--yr <path>` that does not exist: exit 1, consistent with Decision 10).
+   - *Decided by developer:* Option A. Explicit `--yr <path>` that does not exist: exit 1 (consistent with Decision 10).
+   - Decided by developer, 2026-11-22.
 4. **Bad YARA Rule Handling:**
    - *Option A:* CLI maps `YaraRunResult.RulesRejected` to exit code `1`, printing diagnostic text to stderr naming the broken rule file and line number (matching ADR 0016 for invalid YAML rules).
    - *Option B:* Skip the broken rule and emit a diagnostic finding (`yara-rule-error`), continuing scan of remaining rules. (Tradeoff: conceals broken detection rules and risks missing real threats).
-   - *Reviewer recommendation (not a decision):* Option A (RulesRejected -> exit 1, stderr names rule file and line; observed `yr` aborts whole run on one bad rule; `yr check` in CI is guard).
+   - *Decided by developer:* Option A. `YaraRunResult.RulesRejected`: exit 1, stderr names rule file and line; `yr check` in CI is the guard (observed `yr` aborts whole run on one bad rule).
+   - Decided by developer, 2026-11-22.
 5. **Minimum Compatible Version Policy:**
    - *Option A:* Keep `v1.22.0`, labeled unverified (since host has `1.23.0` installed and `1.22.0` was not re-probed).
    - *Option B:* Raise minimum compatible version to `v1.23.0`, matching the verified WinGet package and empirically tested binary on the host.
    - *Option C:* Developer installs `v1.22.0` on host and it is re-probed.
-   - *Reviewer recommendation (not a decision):* Option B (minimum `yr 1.23.0`, the only probed version).
+   - *Decided by developer:* Option B. Minimum `yr` version 1.23.0 (the only probed version).
+   - Decided by developer, 2026-11-22.
 
-- **Reviewer recommendation (not a decision) on `yara-unavailable` gating:** With no `--yara-rules` supplied, the YARA stage does not run and emits no `yara-unavailable` finding; `yara-unavailable` is emitted only when `--yara-rules` is explicitly supplied and `yr` cannot run (keeps ADR 0016 golden JSON output unchanged). Flagged as a narrow reading of Decision 5 for developer confirmation.
+- **Decided by developer on `yara-unavailable` gating:** Emitted only when `--yara-rules` is supplied and `yr` cannot run. With no `--yara-rules` the YARA stage does not run and emits no finding (ADR 0016 golden JSON unchanged). Confirmed by developer.
+  - Decided by developer, 2026-11-22.
 
 #### Real Architectural Concerns and Tradeoffs
 
