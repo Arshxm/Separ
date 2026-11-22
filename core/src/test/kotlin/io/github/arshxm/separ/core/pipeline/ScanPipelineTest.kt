@@ -329,4 +329,183 @@ class ScanPipelineTest {
         // 5. f1 (INFO, HIGH, loc "b.txt")
         assertEquals(listOf(f2, f3, f4, f5, f1), sorted)
     }
+
+    @Test
+    fun `test golden wording for manifest-malformed finding in pipeline scan`() {
+        val zipBytes = ZipFixtureBuilder.createStandardZip(
+            listOf(
+                "AndroidManifest.xml" to "corrupted non-axml binary data".toByteArray(),
+                "classes.dex" to "dex payload".toByteArray()
+            )
+        )
+        val report = ScanPipeline.scan(source = ByteArrayApkSource("malformed_manifest.apk", zipBytes), rules = emptyList())
+        val finding = report.findings.first { it.id == "manifest-malformed" }
+
+        assertEquals("manifest-malformed", finding.id)
+        assertEquals("AndroidManifest.xml could not be parsed", finding.title)
+        assertEquals(Severity.SUSPICIOUS, finding.severity)
+        assertEquals(Confidence.MEDIUM, finding.confidence)
+        assertEquals(Source.HEURISTIC, finding.source)
+        assertEquals("AndroidManifest.xml", finding.location)
+        assertEquals(
+            "The manifest could not be read because the file is damaged, malformed, or intentionally tampered with. This is a reason to look, not a conclusion.",
+            finding.explanation
+        )
+    }
+
+    @Test
+    fun `test golden wording for archive-path-traversal finding`() {
+        val zipBytes = ZipFixtureBuilder.buildCustomZip(
+            listOf(
+                SyntheticEntry("classes.dex", "dex payload".toByteArray()),
+                SyntheticEntry("../traversal.txt", "payload".toByteArray())
+            )
+        )
+        val report = ScanPipeline.scan(source = ByteArrayApkSource("traversal.apk", zipBytes), rules = emptyList())
+        val finding = report.findings.first { it.id == "archive-path-traversal" }
+
+        assertEquals("archive-path-traversal", finding.id)
+        assertEquals("Path traversal in archive entry name", finding.title)
+        assertEquals(Severity.SUSPICIOUS, finding.severity)
+        assertEquals(Confidence.HIGH, finding.confidence)
+        assertEquals(Source.HEURISTIC, finding.source)
+        assertEquals("../traversal.txt", finding.location)
+        assertEquals(
+            "An entry in this archive contains directory traversal characters. Standard extractors may write files outside the target directory if they do not check entry paths. This is a reason to look, not a conclusion.",
+            finding.explanation
+        )
+    }
+
+    @Test
+    fun `test golden wording for archive-compression-ratio finding`() {
+        val bombData = ByteArray(150_000)
+        val zipBytes = ZipFixtureBuilder.buildCustomZip(
+            listOf(SyntheticEntry("bomb.bin", bombData, compressed = true))
+        )
+        val report = ScanPipeline.scan(source = ByteArrayApkSource("ratio.apk", zipBytes), rules = emptyList())
+        val finding = report.findings.first { it.id == "archive-compression-ratio" }
+
+        assertEquals("archive-compression-ratio", finding.id)
+        assertEquals("High compression ratio on archive entry", finding.title)
+        assertEquals(Severity.INFO, finding.severity)
+        assertEquals(Confidence.LOW, finding.confidence)
+        assertEquals(Source.HEURISTIC, finding.source)
+        assertEquals("bomb.bin", finding.location)
+        assertEquals(
+            "This entry expands to much more than its compressed size. Some files compress well naturally, and unusually high ratios can also appear in archive bombs designed to use up storage. This is a reason to look, not a conclusion.",
+            finding.explanation
+        )
+    }
+
+    @Test
+    fun `test golden wording for archive-fake-encryption finding`() {
+        val zipBytes = ZipFixtureBuilder.buildCustomZip(
+            listOf(SyntheticEntry("fake_enc.bin", "unencrypted data".toByteArray(), fakeEncrypted = true, compressed = false))
+        )
+        val report = ScanPipeline.scan(source = ByteArrayApkSource("fake_enc.apk", zipBytes), rules = emptyList())
+        val finding = report.findings.first { it.id == "archive-fake-encryption" }
+
+        assertEquals("archive-fake-encryption", finding.id)
+        assertEquals("Fake encryption flag on archive entry", finding.title)
+        assertEquals(Severity.SUSPICIOUS, finding.severity)
+        assertEquals(Confidence.MEDIUM, finding.confidence)
+        assertEquals(Source.HEURISTIC, finding.source)
+        assertEquals("fake_enc.bin", finding.location)
+        assertEquals(
+            "An entry in this archive has its encryption flag turned on, but the file is stored without encryption. Some packers do this to prevent standard analysis tools from reading the archive. This is a reason to look, not a conclusion.",
+            finding.explanation
+        )
+    }
+
+    @Test
+    fun `test golden wording for archive-duplicate-entry finding`() {
+        val zipBytes = ZipFixtureBuilder.buildCustomZip(
+            entries = listOf(
+                SyntheticEntry("duplicate_entry.dex", "dex 1".toByteArray()),
+                SyntheticEntry("other_entry.bin", "data".toByteArray())
+            ),
+            duplicateCentralEntries = true
+        )
+        val report = ScanPipeline.scan(source = ByteArrayApkSource("duplicate.apk", zipBytes), rules = emptyList())
+        val finding = report.findings.first { it.id == "archive-duplicate-entry" }
+
+        assertEquals("archive-duplicate-entry", finding.id)
+        assertEquals("Duplicate archive entry name", finding.title)
+        assertEquals(Severity.SUSPICIOUS, finding.severity)
+        assertEquals(Confidence.MEDIUM, finding.confidence)
+        assertEquals(Source.HEURISTIC, finding.source)
+        assertEquals("duplicate_entry.dex", finding.location)
+        assertEquals(
+            "This archive contains more than one file with the same name. Different tools and Android versions may read different copies of the file. This is a reason to look, not a conclusion.",
+            finding.explanation
+        )
+    }
+
+    @Test
+    fun `test golden wording for archive-header-mismatch finding`() {
+        val zipBytes = ZipFixtureBuilder.buildCustomZip(
+            listOf(SyntheticEntry(name = "central_header.bin", data = "mismatch data".toByteArray(), lfhNameOverride = "local_header.bin"))
+        )
+        val report = ScanPipeline.scan(source = ByteArrayApkSource("mismatch.apk", zipBytes), rules = emptyList())
+        val finding = report.findings.first { it.id == "archive-header-mismatch" }
+
+        assertEquals("archive-header-mismatch", finding.id)
+        assertEquals("Archive header mismatch", finding.title)
+        assertEquals(Severity.INFO, finding.severity)
+        assertEquals(Confidence.MEDIUM, finding.confidence)
+        assertEquals(Source.HEURISTIC, finding.source)
+        assertEquals("central_header.bin", finding.location)
+        assertEquals(
+            "The header records for this entry differ between the central directory and the local file header. This can happen when an archive is damaged or when an entry is altered.",
+            finding.explanation
+        )
+    }
+
+    @Test
+    fun `test golden wording for signature-unreadable finding`() {
+        val zipBytes = ZipFixtureBuilder.createStandardZip(
+            listOf(
+                "classes.dex" to "dex payload".toByteArray(),
+                "META-INF/CERT.SF" to "Signature-Version: 1.0\r\n".toByteArray(),
+                "META-INF/CERT.RSA" to "corrupted non-cert binary data".toByteArray()
+            )
+        )
+        val report = ScanPipeline.scan(source = ByteArrayApkSource("corrupted_sig.apk", zipBytes), rules = emptyList())
+        val finding = report.findings.first { it.id == "signature-unreadable" }
+
+        assertEquals("signature-unreadable", finding.id)
+        assertEquals("Signing information could not be read", finding.title)
+        assertEquals(Severity.INFO, finding.severity)
+        assertEquals(Confidence.MEDIUM, finding.confidence)
+        assertEquals(Source.HEURISTIC, finding.source)
+        assertEquals("META-INF/", finding.location)
+        assertEquals(
+            "The signature data could not be parsed completely. The signing block or certificate records in this file may be damaged, missing, or malformed.",
+            finding.explanation
+        )
+    }
+
+    @Test
+    fun `test golden wording for archive anomaly with hostile bidi override and ESC byte asserts sanitized location`() {
+        val hostileName = "../\u001b[31m\u202Ereversed_traversal.bin"
+        val zipBytes = ZipFixtureBuilder.buildCustomZip(
+            listOf(
+                SyntheticEntry("classes.dex", "dex payload".toByteArray()),
+                SyntheticEntry(hostileName, "hostile content".toByteArray())
+            )
+        )
+        val report = ScanPipeline.scan(source = ByteArrayApkSource("hostile_entry.apk", zipBytes), rules = emptyList())
+        val finding = report.findings.first { it.id == "archive-path-traversal" }
+
+        assertEquals("archive-path-traversal", finding.id)
+        assertEquals("Path traversal in archive entry name", finding.title)
+        assertEquals(Severity.SUSPICIOUS, finding.severity)
+        assertEquals(Confidence.HIGH, finding.confidence)
+        assertEquals(Source.HEURISTIC, finding.source)
+        assertEquals("../\\u001b[31m\\u202ereversed_traversal.bin", finding.location)
+        assertEquals(
+            "An entry in this archive contains directory traversal characters. Standard extractors may write files outside the target directory if they do not check entry paths. This is a reason to look, not a conclusion.",
+            finding.explanation
+        )
+    }
 }

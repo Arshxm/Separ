@@ -3,6 +3,7 @@ package io.github.arshxm.separ.core.manifest
 import com.reandroid.arsc.chunk.xml.ResXmlDocument
 import io.github.arshxm.separ.core.model.Confidence
 import io.github.arshxm.separ.core.model.Severity
+import io.github.arshxm.separ.core.model.Source
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
@@ -147,8 +148,12 @@ class ManifestParserTest {
         assertEquals("AndroidManifest.xml could not be parsed", finding.title)
         assertEquals(Severity.SUSPICIOUS, finding.severity)
         assertEquals(Confidence.MEDIUM, finding.confidence)
+        assertEquals(Source.HEURISTIC, finding.source)
         assertEquals("AndroidManifest.xml", finding.location)
-        assertTrue(finding.explanation.contains("damaged, malformed, or intentionally tampered with"))
+        assertEquals(
+            "The manifest could not be read because the file is damaged, malformed, or intentionally tampered with. This is a reason to look, not a conclusion.",
+            finding.explanation
+        )
     }
 
     @Test
@@ -231,6 +236,15 @@ class ManifestParserTest {
         val finding = ManifestParser.toFinding(parsed)
         assertNotNull(finding)
         assertEquals("manifest-malformed", finding!!.id)
+        assertEquals("AndroidManifest.xml could not be parsed", finding.title)
+        assertEquals(Severity.SUSPICIOUS, finding.severity)
+        assertEquals(Confidence.MEDIUM, finding.confidence)
+        assertEquals(Source.HEURISTIC, finding.source)
+        assertEquals("AndroidManifest.xml", finding.location)
+        assertEquals(
+            "The manifest could not be read because the file is damaged, malformed, or intentionally tampered with. This is a reason to look, not a conclusion.",
+            finding.explanation
+        )
     }
 
     @Test

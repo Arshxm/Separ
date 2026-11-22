@@ -167,7 +167,7 @@ object ManifestParser {
             confidence = Confidence.MEDIUM,
             location = "AndroidManifest.xml",
             evidence = manifest.malformedReason ?: "Corrupted or unreadable binary XML",
-            explanation = "The manifest could not be read because the file is damaged, malformed, or intentionally tampered with.",
+            explanation = "The manifest could not be read because the file is damaged, malformed, or intentionally tampered with. This is a reason to look, not a conclusion.",
             references = emptyList()
         )
     }

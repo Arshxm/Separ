@@ -6,13 +6,34 @@ This is a living status document tracking the current progress of `Separ`. It is
 
 ## Current Milestone & Step
 
-- **Milestone:** **M1: CLI Prototype (Completed)**
-- **Current Step:** **Step 5: Scan Orchestrator, CLI Integration & End-to-End Reporting (Done)**
-- **Next Milestone:** **M2: YARA Integration (DEX / Native / Assets Scanner & Corpus Tests)**
+- **Milestone:** **M2: YARA Integration (In Progress)**
+- **Current Step:** **Step 2a: Wording Golden Tests (Done)**
+- **Next Step:** **Step 2b: core/yara interface, RawYaraMatch mapper, fake YaraScanner (default ./gradlew test never runs yr).**
 
 ---
 
 ## What Is Done
+
+### Step 2a: Wording Golden Tests
+- Aligned `manifest-malformed` finding explanation with ADR 0017 Decision 9 by appending `" This is a reason to look, not a conclusion."` in `core/manifest/ManifestParser.kt`.
+- Replaced substring assertions with full-string `assertEquals` across all 6 finding fields (`title`, `severity`, `confidence`, `source`, `location`, `explanation`) in `ManifestParserTest`.
+- Added golden pipeline tests in `ScanPipelineTest` with full-string `assertEquals` for all ADR 0015 extraction anomaly findings (`archive-path-traversal`, `archive-compression-ratio`, `archive-fake-encryption`, `archive-duplicate-entry`, `archive-header-mismatch`, `signature-unreadable`) and `manifest-malformed`.
+- Added hostile archive entry test in `ScanPipelineTest` verifying that bidi overrides (`\u202E`) and ESC bytes (`\u001B`) in entry names are properly sanitized in `Finding.location`.
+- manifest-malformed location is "AndroidManifest.xml"; ADR 0011 does not specify a location (noted, no change).
+- Automated test suite: **115 tests passing across 13 test suites with 0 failures, 0 errors, and 0 skipped.**
+  - `SeparCliTest`: 7 tests
+  - `ResilientZipExtractorTest`: 10 tests
+  - `ArscLibBehaviorTest`: 5 tests
+  - `ManifestParserTest`: 9 tests
+  - `ManifestTextFormatterTest`: 5 tests
+  - `FindingTest`: 5 tests
+  - `ScanPipelineTest`: 15 tests (was 7)
+  - `RuleEvaluatorTest`: 25 tests
+  - `RuleLintTest`: 2 tests
+  - `YamlRuleLoaderTest`: 9 tests
+  - `ApkSigBehaviorTest`: 4 tests
+  - `SignatureInspectorTest`: 9 tests
+  - `EvidenceSanitizerTest`: 10 tests
 
 ### Step 1: Foundations, Finding Model, and Public Contracts
 - Configured Gradle multi-project setup with `:core` (pure Kotlin/JVM) and `:cli` (Clikt). Excluded `:app` from M1 builds.
@@ -150,6 +171,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `./gradlew test` to verify all 107 existing tests pass cleanly.
+2. Run `./gradlew test` to verify all 115 existing tests pass cleanly.
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015 & ADR 0016).
-4. Await developer approval before proceeding to Milestone 2 (M2: YARA Integration).
+4. M2 in progress; await developer review before starting Step 2b.
