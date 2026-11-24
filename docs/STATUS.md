@@ -182,7 +182,7 @@ This is a living status document tracking the current progress of `Separ`. It is
    - [ ] `vuln-low-target-sdk`: Needs verified reference mapping for legacy targetSdk platform risks (currently empty `references: []`).
 3. **Known-Good-Certificate Comparison Rule:** Deferred to a later milestone (requires external certificate trust store / hash data file).
 4. **Default Compression Ratio:** 100:1 non-fatal tag, recalibrate in M2.
-5. **YARA Engine:** Decided: YARA-X reached through a Rust bridge; Android bridge built at M4/M6; implementation details and spike plan pending ADR 0017 approval.
+5. **YARA Engine:** Decided: YARA-X reached through a Rust bridge; Android bridge built at M4/M6; implementation details and spike plan pending ADR 0017 approval. Six ADR 0017 recommendations decided by developer (2026-11-24): sentinel rule, timeout evidence wording, exit-1 precedence, text rules for CLI, batch invocation per APK with private temp dir/cleanup, -s=N preview capping in :core.
 6. **Activity Log (M7):** Baseline methodology and sampling intervals.
 7. **SignerConfig Builder Deprecations (TODO):** Address `ApkSigner.SignerConfig.Builder` deprecation warnings in `ApkSigBehaviorTest` and `SignatureInspectorTest`.
 8. **App Module Package (TODO):** `app/` still uses the template package `com.not.separ` and contains `ExampleUnitTest.kt`; must migrate to `io.github.arshxm.separ` before M4.
