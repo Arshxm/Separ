@@ -602,7 +602,7 @@ The tables below are agent-run observations on one Windows 8-core host (`[Enviro
   Both rule compilation errors and timeout worker panics exit with code `1`. To prevent mis-mapping a timeout panic to `YaraRunResult.RulesRejected`, the runner must enforce strict diagnostic precedence:
   1. Inspect stderr for compiler error indicators (`error[E` prefix; note that compiler warnings also emit `-->`, so `-->` is not sufficient to indicate rejected rules) -> map to `YaraRunResult.RulesRejected(message, file, line)`. Compiler errors take strict precedence over subsequent timeout or panic signals.
   2. Else inspect stderr for timeout signals (`error: scanning "<path>": timeout`, bare `error: timeout`, or worker thread panic on `SendError`) or check whether completed entries are incomplete -> map to `YaraRunResult.Timeout(...)`, retaining partial matches parsed from stdout.
-  3. Else (generic or unknown failure without compiler errors or timeout signals) -> map to `YaraRunResult.Failed(message, exitCode)`.
+  3. Else (generic or unknown failure without compiler errors or timeout signals) -> map to `YaraRunResult.Failed(message, detail?)` (the runner may put exit-code text in `detail`; core types carry no process exit codes).
 
 - **Reviewer Recommendation (not a decision): Timeout Detection Options and Sentinel Rule:**
   - *Context:* When `yr scan -a <SECS>` times out under default threads, stderr may emit 0 path-form timeout lines, exit with code `0` or `1`, and complete only a subset of files. A pure wall-time heuristic (`elapsedMs >= timeoutSeconds * 1000`) is insufficient because early aborts occur due to heartbeat ticker jitter [Inference]. Furthermore, on clean files where no rules match, stdout emits 0 lines, so completed-entry count is unknowable without an entry marker.
@@ -896,7 +896,7 @@ data class YaraEngineStatus(
 #### Decision 4 (Decided by developer): Finding granularity and evidence capping
 - **Decision:** Granularity is exactly one `Finding` per matching rule per archive entry.
 - **Reason:** Prevents finding explosion while grouping related matched patterns for analyst triage.
-- **Evidence Capping:** Evidence lists matched patterns, capped at the first 5 offsets per pattern, followed by `"and N more"` (proposed adjustable default).
+- **Evidence Capping:** Evidence lists matched patterns, capped at the first 5 offsets per pattern, followed by `"and N more"` attached per pattern (draft, unapproved; proposed adjustable default).
 
 #### Mapping Specification Table:
 
@@ -908,18 +908,19 @@ data class YaraEngineStatus(
 | `severity` | `meta.severity` | Case-insensitive mapping from string or UTF-8 decoded byte array: `"info"` -> `Severity.INFO`, `"suspicious"` -> `Severity.SUSPICIOUS`, `"malicious"` -> `Severity.MALICIOUS`. If non-string/non-bytes or unrecognized: fallback to `Severity.INFO`. |
 | `confidence` | `meta.confidence` | Case-insensitive mapping from string or UTF-8 decoded byte array: `"low"` -> `Confidence.LOW`, `"medium"` -> `Confidence.MEDIUM`, `"high"` -> `Confidence.HIGH`. If non-string/non-bytes or unrecognized: fallback to `Confidence.LOW`. |
 | `location` | Target entry name | Archive entry relative path (e.g. `classes2.dex`, `lib/arm64-v8a/libpayload.so`). |
-| `evidence` | `strings` | Formatted as `$identifier at 0xOFFSET` (uppercase hex). Capped at first 5 offsets per pattern, then `"and N more"`. Matched strings sanitized via `EvidenceSanitizer`. Condition-only rules format as `"Rule matched on file conditions"`. |
+| `evidence` | `strings` | Formatted as `$id at 0xOFFSET: <preview>` (draft, unapproved) joined by `", "` between patterns (draft, unapproved). 0x-hex offsets are decided (Decision 3); capped at first 5 offsets per pattern (decided, Decision 4), then `"and N more"` attached per pattern (draft, unapproved). Matched string previews capped on decoded bytes first (120-character cap is draft, unapproved; 120 vs 256 options remain open) and sanitized via `EvidenceSanitizer`. Condition-only rules format as `"Rule matched on file conditions"`. Trailing space-delimited note `[Invalid severity/confidence in rule metadata; defaulted to INFO/LOW]` on invalid metadata (draft, unapproved). |
 | `explanation` | `meta.explanation` | Direct string value or UTF-8 decoded byte array (with replacement for invalid UTF-8). If missing or non-string/non-bytes (int/bool): generic caution statement ending with "This is a reason to look, not a conclusion." |
 | `references` | `meta.reference` | Populated as a list of strings from string values or UTF-8 decoded byte arrays. Supports single string, whitespace/comma-delimited list, or multiple duplicate `reference` meta entries (preserved in order). Non-string/non-bytes entries ignored. |
 
 #### Invalid Metadata Handling (Options):
-- **Option 1 (Default with Evidence Note - Reviewer recommendation (not a decision)):** If `severity` or `confidence` contains an unrecognized or non-string/non-bytes value at runtime, fall back safely to `Severity.INFO` and `Confidence.LOW`, and append a diagnostic note to `evidence`: `"[Invalid severity/confidence in rule metadata; defaulted to INFO/LOW]"`. If `title` or `explanation` is missing or non-string/non-bytes, fall back to safe defaults (`rule.id` and standard caution text).
+- **Option 1 (Default with Evidence Note - Reviewer recommendation (not a decision)):** If `severity` or `confidence` contains an unrecognized or non-string/non-bytes value at runtime, fall back safely to `Severity.INFO` and `Confidence.LOW`, and append a trailing space-delimited diagnostic note to `evidence`: `"[Invalid severity/confidence in rule metadata; defaulted to INFO/LOW]"` (draft, unapproved). If `title` or `explanation` is missing or non-string/non-bytes, fall back to safe defaults (`rule.id` and standard caution text).
 - **Option 2 (Skip Rule with Finding):** Suppress the rule match and emit an informational finding notifying the analyst of corrupted rule metadata.
 
 #### Evidence Length Capping (Options):
 - Matched pattern string previews are capped on decoded bytes first, then escaped and sanitized via `EvidenceSanitizer.sanitizeSingleLine()`.
-- **Option 1 (120 characters):** Cap matched pattern string previews at 120 characters, matching YARA-X's default `--print-strings` limit.
+- **Option 1 (120 characters - draft, unapproved):** Cap matched pattern string previews at 120 characters, matching YARA-X's default `--print-strings` limit.
 - **Option 2 (256 characters):** Cap matched pattern string previews at 256 characters to provide more context for long string matches.
+- *(Note: The 120 vs 256 character preview cap options remain OPEN. The 120-character preview cap implemented in Step 2b is draft, unapproved).*
 
 #### Synthetic Finding Definitions and Sort Order:
 1. **`yara-unavailable`:**
@@ -1117,7 +1118,7 @@ Rather than an uncritical checklist, the following genuine architectural tension
    - *Reviewer recommendation (not a decision) on Disambiguating Exit Code 1:* Both rule compilation errors and timeout worker panics exit with code `1`. To prevent mis-mapping a timeout panic to `YaraRunResult.RulesRejected`, the runner must enforce strict diagnostic precedence:
      1. Inspect stderr for compiler error indicators (`error[E` prefix; note that compiler warnings also emit `-->`, so `-->` is not sufficient to indicate rejected rules) -> map to `YaraRunResult.RulesRejected(message, file, line)`. Compiler errors take strict precedence over subsequent timeout or panic signals.
      2. Else inspect stderr for timeout signals (`error: scanning "<path>": timeout`, bare `error: timeout`, or worker thread panic on `SendError`) or check whether completed entries are incomplete -> map to `YaraRunResult.Timeout(...)`, retaining partial matches parsed from stdout.
-     3. Else (generic or unknown failure without compiler errors or timeout signals) -> map to `YaraRunResult.Failed(message, exitCode)`.
+     3. Else (generic or unknown failure without compiler errors or timeout signals) -> map to `YaraRunResult.Failed(message, detail?)` (the runner may put exit-code text in `detail`; core types carry no process exit codes).
    - *Match Decoding and Capping:* YARA-X serializes string matches using Rust's `std::ascii::escape_default`. Because literal backslash is always escaped as `\\`, there is zero ambiguity between raw bytes and escaped sequences; an in-memory decoder in `:core` deterministically decodes all 256 byte values. *Reviewer recommendation (not a decision):* Pass large `-s=N` (e.g. `-s=2000` or `-s=4096`; note that the `=` is required because `-s 50` is parsed by Clap as flag `-s` followed by positional argument `50`) to `yr scan` and perform preview capping deterministically in `:core` on decoded bytes first (at 120 or 256 characters), then escape and sanitize via `EvidenceSanitizer`, rather than relying on `yr`'s arbitrary text truncation marker (`... N more bytes`).
 3. **WASM Module Rebuild at Deserialization (Cold-Start Latency) (unverified: not re-checked by the developer):**
    - *Concern:* Upstream source reading (`lib/src/compiler/rules.rs at v1.23.0, Rules::deserialize`, unverified: not re-checked by the developer) claims that deserializing a precompiled rule bundle (`.yarc`) rebuilds the Cranelift/WASM module from raw bytecode at load time (`wasm::runtime::Module::from_binary`) unless compiled with feature `native-code-serialization` (disabled by default in upstream YARA-X) (unverified: not re-checked by the developer).

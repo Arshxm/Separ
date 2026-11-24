@@ -7,12 +7,45 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Step 2a: Wording Golden Tests (Done)**
-- **Next Step:** **Step 2b: core/yara interface, RawYaraMatch mapper, fake YaraScanner (default ./gradlew test never runs yr).**
+- **Current Step:** **Step 2b: Core YARA Interface, RawYaraMatch Mapper & Fake Scanner (Done)**
+- **Next Step:** **Step 2c: yr runner, --yara-rules/--yr wiring, separate yaraIntegrationTest task**
+- Rust cdylib spike is Step 2d.
 
 ---
 
 ## What Is Done
+
+### Step 2b: Core YARA Interface, RawYaraMatch Mapper & Fake Scanner
+- Implemented core YARA interface and domain types in `core/yara/YaraTypes.kt` exactly per ADR 0017 section 4 Alternative A: `YaraScanner`, `YaraEntrySource`, `YaraRunResult` (`Completed`, `Unavailable`, `IncompatibleVersion`, `RulesRejected`, `Timeout`, `Failed`), `UnscannedEntry`, `RawYaraMatch`, `YaraMetaEntry`, `YaraMetaValue` (`StringValue`, `IntValue`, `FloatValue`, `BoolValue`, `BytesValue`, `Unknown`), and `RawPatternMatch`.
+- Built pure YARA-X match string decoder `YrMatchDecoder` in `core/yara` decoding Rust `std::ascii::escape_default` escapes (`\t`, `\n`, `\r`, `\"`, `\'`, `\\`, `\xHH`) to byte arrays and UTF-8 text with 256-byte round-trip test verification.
+- Built synthetic finding generators in `SyntheticYaraFindings` for `yara-unavailable` and `yara-scan-timeout` with draft wording marked and timeout location rule: attributed to entry name ONLY IF exactly 1 entry was named and `requestedThreads == 1`, else empty string.
+- Built `YaraFindingMapper` in `core/yara` mapping `RawYaraMatch` to `Finding`:
+  - One finding per rule per entry; `source = Source.YARA`; `location = entryName`.
+  - Drops reserved rule identifier `separ_sentinel`.
+  - Deterministically sorts raw matches (`ruleId`, `entryName`, `offset`, `identifier`, declaration order) before mapping (ADR 0017 section 3.1.8).
+  - Extracts `title` and `explanation` from string or byte-array metadata with fallbacks to `ruleId` and standard caution text.
+  - Case-insensitive `severity` and `confidence` with safe fallback to `Severity.INFO` and `Confidence.LOW` plus diagnostic note `[Invalid severity/confidence in rule metadata; defaulted to INFO/LOW]` on invalid metadata.
+  - Extracts references from single, delimited, or repeated entries.
+  - Formats condition-only evidence as `"Rule matched on file conditions"`, and pattern matches as `"$id at 0xOFFSET: <preview>"` capped at first 5 offsets per pattern then `"and N more"`, with preview text capped at 120 characters and sanitized via `EvidenceSanitizer`.
+- Built `FakeYaraScanner` in test sources returning canned `YaraRunResult` objects, ensuring default `./gradlew test` never invokes native `yr`.
+- Automated test suite: **142 tests passing across 17 test suites with 0 failures, 0 errors, and 0 skipped.**
+  - `SeparCliTest`: 7 tests
+  - `ResilientZipExtractorTest`: 10 tests
+  - `ArscLibBehaviorTest`: 5 tests
+  - `ManifestParserTest`: 9 tests
+  - `ManifestTextFormatterTest`: 5 tests
+  - `FindingTest`: 5 tests
+  - `ScanPipelineTest`: 15 tests
+  - `RuleEvaluatorTest`: 25 tests
+  - `RuleLintTest`: 2 tests
+  - `YamlRuleLoaderTest`: 9 tests
+  - `ApkSigBehaviorTest`: 4 tests
+  - `SignatureInspectorTest`: 9 tests
+  - `EvidenceSanitizerTest`: 10 tests
+  - `FakeYaraScannerTest`: 2 tests
+  - `SyntheticYaraFindingsTest`: 6 tests
+  - `YaraFindingMapperTest`: 15 tests
+  - `YrMatchDecoderTest`: 4 tests
 
 ### Step 2a: Wording Golden Tests
 - Aligned `manifest-malformed` finding explanation with ADR 0017 Decision 9 by appending `" This is a reason to look, not a conclusion."` in `core/manifest/ManifestParser.kt`.
@@ -171,6 +204,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `./gradlew test` to verify all 115 existing tests pass cleanly.
-3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015 & ADR 0016).
-4. M2 in progress; await developer review before starting Step 2b.
+2. Run `./gradlew test` to verify all 142 existing tests pass cleanly.
+3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
+4. M2 in progress; await developer review before starting Step 2c.

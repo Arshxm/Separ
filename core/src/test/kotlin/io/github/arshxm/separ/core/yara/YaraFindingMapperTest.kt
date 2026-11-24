@@ -1,0 +1,477 @@
+package io.github.arshxm.separ.core.yara
+
+import io.github.arshxm.separ.core.model.Confidence
+import io.github.arshxm.separ.core.model.Severity
+import io.github.arshxm.separ.core.model.Source
+import io.github.arshxm.separ.core.pipeline.FindingOrder
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class YaraFindingMapperTest {
+
+    @Test
+    fun `test mapper maps every field with full string assertions`() {
+        val rawMatch = RawYaraMatch(
+            ruleId = "Android_Example_Loader",
+            entryName = "classes2.dex",
+            tags = listOf("loader"),
+            meta = listOf(
+                YaraMetaEntry("title", YaraMetaValue.StringValue("Loads code at runtime")),
+                YaraMetaEntry("explanation", YaraMetaValue.StringValue("This file references DexClassLoader, which lets an app load and run code that was not part of the original install. This is a reason to look, not a conclusion.")),
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("suspicious")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("high")),
+                YaraMetaEntry("reference", YaraMetaValue.StringValue("https://attack.mitre.org/techniques/T1407/"))
+            ),
+            strings = listOf(
+                RawPatternMatch(
+                    identifier = "\$loader",
+                    offset = 6720L, // 0x1A40
+                    match = "Ldalvik/system/DexClassLoader;"
+                )
+            )
+        )
+
+        val findings = YaraFindingMapper.map(listOf(rawMatch))
+        assertEquals(1, findings.size)
+
+        val f = findings[0]
+        assertEquals("Android_Example_Loader", f.id)
+        assertEquals("Loads code at runtime", f.title)
+        assertEquals(Source.YARA, f.source)
+        assertEquals(Severity.SUSPICIOUS, f.severity)
+        assertEquals(Confidence.HIGH, f.confidence)
+        assertEquals("classes2.dex", f.location)
+        assertEquals("\$loader at 0x1A40: Ldalvik/system/DexClassLoader;", f.evidence)
+        assertEquals(
+            "This file references DexClassLoader, which lets an app load and run code that was not part of the original install. This is a reason to look, not a conclusion.",
+            f.explanation
+        )
+        assertEquals(listOf("https://attack.mitre.org/techniques/T1407/"), f.references)
+    }
+
+    @Test
+    fun `test mapper title fallback to rule id when missing or non-string`() {
+        // Missing title
+        val rawMissing = RawYaraMatch(
+            ruleId = "Fallback_Title_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+            ),
+            strings = emptyList()
+        )
+        val fMissing = YaraFindingMapper.map(listOf(rawMissing))[0]
+        assertEquals("Fallback_Title_Rule", fMissing.title)
+
+        // Non-string title (e.g. integer)
+        val rawNonString = RawYaraMatch(
+            ruleId = "Int_Title_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("title", YaraMetaValue.IntValue(12345L)),
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+            ),
+            strings = emptyList()
+        )
+        val fNonString = YaraFindingMapper.map(listOf(rawNonString))[0]
+        assertEquals("Int_Title_Rule", fNonString.title)
+    }
+
+    @Test
+    fun `test mapper explanation fallback to generic text when missing or non-string`() {
+        // Missing explanation
+        val rawMissing = RawYaraMatch(
+            ruleId = "Missing_Expl_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+            ),
+            strings = emptyList()
+        )
+        val fMissing = YaraFindingMapper.map(listOf(rawMissing))[0]
+        assertEquals(
+            "This rule matched pattern indicators in the file, but no detailed explanation was provided with the rule definition. This is a reason to look, not a conclusion.",
+            fMissing.explanation
+        )
+
+        // Non-string explanation (e.g. boolean)
+        val rawNonString = RawYaraMatch(
+            ruleId = "Bool_Expl_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("explanation", YaraMetaValue.BoolValue(true)),
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+            ),
+            strings = emptyList()
+        )
+        val fNonString = YaraFindingMapper.map(listOf(rawNonString))[0]
+        assertEquals(
+            "This rule matched pattern indicators in the file, but no detailed explanation was provided with the rule definition. This is a reason to look, not a conclusion.",
+            fNonString.explanation
+        )
+    }
+
+    @Test
+    fun `test mapper severity and confidence fallback to INFO and LOW with evidence note on invalid metadata`() {
+        // Unrecognized severity string and non-string confidence
+        val rawInvalid = RawYaraMatch(
+            ruleId = "Invalid_Meta_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("critical")), // Unrecognized
+                YaraMetaEntry("confidence", YaraMetaValue.IntValue(99L)) // Non-string/non-bytes
+            ),
+            strings = emptyList()
+        )
+
+        val findings = YaraFindingMapper.map(listOf(rawInvalid))
+        val f = findings[0]
+
+        assertEquals(Severity.INFO, f.severity)
+        assertEquals(Confidence.LOW, f.confidence)
+        assertEquals(
+            "Rule matched on file conditions [Invalid severity/confidence in rule metadata; defaulted to INFO/LOW]",
+            f.evidence
+        )
+    }
+
+    @Test
+    fun `test mapper severity and confidence case insensitivity`() {
+        val rawMatch = RawYaraMatch(
+            ruleId = "Case_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("MaLiCiOuS")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("MeDiUm"))
+            ),
+            strings = emptyList()
+        )
+
+        val f = YaraFindingMapper.map(listOf(rawMatch))[0]
+        assertEquals(Severity.MALICIOUS, f.severity)
+        assertEquals(Confidence.MEDIUM, f.confidence)
+        assertEquals("Rule matched on file conditions", f.evidence)
+    }
+
+    @Test
+    fun `test mapper byte array metadata decoding for string fields`() {
+        // YARA-X serializes metadata with escape sequences as integer byte arrays [u8]
+        val titleBytes = "Decoded Title".toByteArray(Charsets.UTF_8).map { it.toInt() }
+        val explBytes = "Decoded Explanation. This is a reason to look, not a conclusion.".toByteArray(Charsets.UTF_8).map { it.toInt() }
+        val sevBytes = "suspicious".toByteArray(Charsets.UTF_8).map { it.toInt() }
+        val confBytes = "medium".toByteArray(Charsets.UTF_8).map { it.toInt() }
+        val refBytes = "https://example.com/ref".toByteArray(Charsets.UTF_8).map { it.toInt() }
+
+        val rawMatch = RawYaraMatch(
+            ruleId = "Bytes_Meta_Rule",
+            entryName = "lib/arm64-v8a/libtest.so",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("title", YaraMetaValue.BytesValue(titleBytes)),
+                YaraMetaEntry("explanation", YaraMetaValue.BytesValue(explBytes)),
+                YaraMetaEntry("severity", YaraMetaValue.BytesValue(sevBytes)),
+                YaraMetaEntry("confidence", YaraMetaValue.BytesValue(confBytes)),
+                YaraMetaEntry("reference", YaraMetaValue.BytesValue(refBytes))
+            ),
+            strings = emptyList()
+        )
+
+        val f = YaraFindingMapper.map(listOf(rawMatch))[0]
+        assertEquals("Decoded Title", f.title)
+        assertEquals("Decoded Explanation. This is a reason to look, not a conclusion.", f.explanation)
+        assertEquals(Severity.SUSPICIOUS, f.severity)
+        assertEquals(Confidence.MEDIUM, f.confidence)
+        assertEquals(listOf("https://example.com/ref"), f.references)
+    }
+
+    @Test
+    fun `test mapper invalid UTF-8 in byte array metadata replaced with replacement character`() {
+        // Byte 0xFF and 0xFE are invalid UTF-8 bytes
+        val invalidBytes = listOf('t'.code, 'e'.code, 's'.code, 't'.code, 0xFF, 0xFE)
+        val rawMatch = RawYaraMatch(
+            ruleId = "Invalid_Utf8_Meta_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("title", YaraMetaValue.BytesValue(invalidBytes)),
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+            ),
+            strings = emptyList()
+        )
+
+        val f = YaraFindingMapper.map(listOf(rawMatch))[0]
+        assertEquals("test\uFFFD\uFFFD", f.title)
+    }
+
+    @Test
+    fun `test mapper references with repeated entries, single entry, and delimited string`() {
+        val rawMatch = RawYaraMatch(
+            ruleId = "Ref_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("reference", YaraMetaValue.StringValue("https://first.com, https://second.com")),
+                YaraMetaEntry("reference", YaraMetaValue.StringValue("https://third.com https://fourth.com")),
+                YaraMetaEntry("reference", YaraMetaValue.IntValue(12345L)), // ignored non-string
+                YaraMetaEntry("reference", YaraMetaValue.StringValue("https://fifth.com"))
+            ),
+            strings = emptyList()
+        )
+
+        val f = YaraFindingMapper.map(listOf(rawMatch))[0]
+        assertEquals(
+            listOf(
+                "https://first.com",
+                "https://second.com",
+                "https://third.com",
+                "https://fourth.com",
+                "https://fifth.com"
+            ),
+            f.references
+        )
+    }
+
+    @Test
+    fun `test mapper condition-only rule emits condition-only evidence`() {
+        val rawMatch = RawYaraMatch(
+            ruleId = "Condition_Only_Rule",
+            entryName = "assets/config.bin",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("medium"))
+            ),
+            strings = emptyList()
+        )
+
+        val f = YaraFindingMapper.map(listOf(rawMatch))[0]
+        assertEquals("Rule matched on file conditions", f.evidence)
+    }
+
+    @Test
+    fun `test mapper evidence offset cap at first 5 offsets followed by and N more`() {
+        // Pattern with 7 matches
+        val patternMatches = (1..7).map { i ->
+            RawPatternMatch(
+                identifier = "\$str",
+                offset = (i * 16).toLong(), // 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70
+                match = "hit_$i"
+            )
+        }
+
+        val rawMatch = RawYaraMatch(
+            ruleId = "Capped_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+            ),
+            strings = patternMatches
+        )
+
+        val f = YaraFindingMapper.map(listOf(rawMatch))[0]
+        assertEquals(
+            "\$str at 0x10: hit_1, \$str at 0x20: hit_2, \$str at 0x30: hit_3, \$str at 0x40: hit_4, \$str at 0x50: hit_5, and 2 more",
+            f.evidence
+        )
+    }
+
+    @Test
+    fun `test mapper drops reserved rule id separ_sentinel`() {
+        val sentinelMatch = RawYaraMatch(
+            ruleId = "separ_sentinel",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = emptyList(),
+            strings = emptyList()
+        )
+        val normalMatch = RawYaraMatch(
+            ruleId = "Real_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+            ),
+            strings = emptyList()
+        )
+
+        val findings = YaraFindingMapper.map(listOf(sentinelMatch, normalMatch))
+        assertEquals(1, findings.size)
+        assertEquals("Real_Rule", findings[0].id)
+    }
+
+    @Test
+    fun `test mapper hostile characters in match text are sanitized in evidence`() {
+        // Hostile match text with ANSI ESC sequence, bidi override (RLO \u202E), and null byte
+        val hostileMatchEscaped = "prefix\\x1b[31mred\\xe2\\x80\\xaereversed\\x00suffix"
+        val rawMatch = RawYaraMatch(
+            ruleId = "Hostile_Match_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+            ),
+            strings = listOf(
+                RawPatternMatch(
+                    identifier = "\$hostile",
+                    offset = 255L, // 0xFF
+                    match = hostileMatchEscaped
+                )
+            )
+        )
+
+        val f = YaraFindingMapper.map(listOf(rawMatch))[0]
+        assertEquals(
+            "\$hostile at 0xFF: prefix\\u001b[31mred\\u202ereversed\\u0000suffix",
+            f.evidence
+        )
+    }
+
+    @Test
+    fun `test mapper preview text capped at 120 characters before sanitization`() {
+        // Long pattern match of 150 characters
+        val longString = "A".repeat(150)
+        val rawMatch = RawYaraMatch(
+            ruleId = "Long_Match_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+            ),
+            strings = listOf(
+                RawPatternMatch(
+                    identifier = "\$long",
+                    offset = 0L,
+                    match = longString
+                )
+            )
+        )
+
+        val f = YaraFindingMapper.map(listOf(rawMatch))[0]
+        val expectedPreview = "A".repeat(120)
+        assertEquals("\$long at 0x0: $expectedPreview", f.evidence)
+    }
+
+    @Test
+    fun `test mapper produces deterministic order across shuffled inputs`() {
+        val match1 = RawYaraMatch(
+            ruleId = "Rule_A",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+            ),
+            strings = listOf(
+                RawPatternMatch("\$p1", 100L, "match1"),
+                RawPatternMatch("\$p1", 50L, "match0")
+            )
+        )
+
+        val match2 = RawYaraMatch(
+            ruleId = "Rule_A",
+            entryName = "classes2.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+            ),
+            strings = emptyList()
+        )
+
+        val match3 = RawYaraMatch(
+            ruleId = "Rule_B",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+            ),
+            strings = emptyList()
+        )
+
+        val listA = listOf(match3, match1, match2)
+        val listB = listOf(match2, match3, match1)
+
+        val findingsA = YaraFindingMapper.map(listA)
+        val findingsB = YaraFindingMapper.map(listB)
+
+        assertEquals(findingsA, findingsB)
+        assertEquals("Rule_A", findingsA[0].id)
+        assertEquals("classes.dex", findingsA[0].location)
+        // Offset 50 (0x32) must precede offset 100 (0x64)
+        assertEquals("\$p1 at 0x32: match0, \$p1 at 0x64: match1", findingsA[0].evidence)
+
+        assertEquals("Rule_A", findingsA[1].id)
+        assertEquals("classes2.dex", findingsA[1].location)
+
+        assertEquals("Rule_B", findingsA[2].id)
+        assertEquals("classes.dex", findingsA[2].location)
+    }
+
+    @Test
+    fun `test mapper resulting findings sort order through ADR 0016 comparator`() {
+        val rawMatches = listOf(
+            RawYaraMatch(
+                ruleId = "Info_Rule",
+                entryName = "classes2.dex",
+                tags = emptyList(),
+                meta = listOf(
+                    YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                    YaraMetaEntry("confidence", YaraMetaValue.StringValue("medium"))
+                ),
+                strings = emptyList()
+            ),
+            RawYaraMatch(
+                ruleId = "Malicious_Rule",
+                entryName = "classes.dex",
+                tags = emptyList(),
+                meta = listOf(
+                    YaraMetaEntry("severity", YaraMetaValue.StringValue("malicious")),
+                    YaraMetaEntry("confidence", YaraMetaValue.StringValue("high"))
+                ),
+                strings = emptyList()
+            ),
+            RawYaraMatch(
+                ruleId = "Suspicious_Rule",
+                entryName = "classes.dex",
+                tags = emptyList(),
+                meta = listOf(
+                    YaraMetaEntry("severity", YaraMetaValue.StringValue("suspicious")),
+                    YaraMetaEntry("confidence", YaraMetaValue.StringValue("medium"))
+                ),
+                strings = emptyList()
+            )
+        )
+
+        val mapped = YaraFindingMapper.map(rawMatches)
+        val sorted = FindingOrder.sort(mapped)
+
+        // ADR 0016: Severity (MALICIOUS > SUSPICIOUS > INFO), then Confidence, location, id
+        assertEquals(3, sorted.size)
+        assertEquals("Malicious_Rule", sorted[0].id)
+        assertEquals(Severity.MALICIOUS, sorted[0].severity)
+
+        assertEquals("Suspicious_Rule", sorted[1].id)
+        assertEquals(Severity.SUSPICIOUS, sorted[1].severity)
+
+        assertEquals("Info_Rule", sorted[2].id)
+        assertEquals(Severity.INFO, sorted[2].severity)
+    }
+}
