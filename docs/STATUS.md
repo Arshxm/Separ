@@ -7,13 +7,46 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Step 2c-1: Core `yr` Process Runner & NDJSON/Stderr Parsers (Done)**
-- **Next Step:** **Step 2c-2: pipeline YARA stage, --yara-rules/--yr CLI wiring, yaraIntegrationTest task**
-- Rust cdylib spike is Step 2d.
+- **Current Step:** **Step 2c-2: Pipeline YARA Stage, CLI Wiring (`--yara-rules`, `--yr`), & `yaraIntegrationTest` Task (Done)**
+- **Next Step:** **Step 2d: Rust `cdylib` spike (host-first build & physical arm64 measurement)**
 
 ---
 
 ## What Is Done
+
+### Step 2c-2: Pipeline YARA Stage, CLI Wiring, & `yaraIntegrationTest` Task
+- Extended `ScanReport` (`core/model/ScanReport.kt`) with a single `@Transient val yaraOutcome: YaraRunResult? = null` field, leaving the ADR 0016 JSON contract completely unchanged.
+- Added `ScanStage.YARA` after `RULES` and optional `yaraScanner: YaraScanner? = null` to `ScanPipeline.scan(...)` (`core/pipeline/ScanPipeline.kt`):
+  - When `yaraScanner == null`, the YARA stage does not run and output stays byte-identical to Step 2c-1.
+  - Streams YARA-eligible pieces lazily from the already-extracted archive (`classes*.dex`, `lib/*/*.so`, `assets/*`) plus the synthesized manifest as `AndroidManifest.xml`.
+  - Maps `Completed` (`YaraFindingMapper.map`, `unscannedEntries` not yet surfaced), `Unavailable` (`yara-unavailable`), and `Timeout` (`yara-scan-timeout` + partial matches); merges into `FindingOrder.sort(...)`; stores `IncompatibleVersion`/`RulesRejected`/`Failed` on `ScanReport.yaraOutcome` with no YARA findings.
+- Wired CLI flags in `cli/main`: `--yara-rules <dir>` (YARA text rules; `--rules <dir>` remains YAML-only) and `--yr <path>`, with internal `yaraScannerFactory` injection for fake-backed CLI tests and `EvidenceSanitizer` across stdout/stderr:
+  - Passes `timeoutSeconds = null` and `requestedThreads = null` to `YrScannerConfig` (no `-a` or `-p` flags).
+  - Exit 2 (usage error): `--yr` without `--yara-rules`, or `--dump-manifest` combined with `--yara-rules` or `--yr`.
+  - Exit 1: missing `--yara-rules` directory, missing/non-executable explicit `--yr <path>`, explicit `--yr` returning `Unavailable`, `RulesRejected` (stderr names rule file and line), `IncompatibleVersion`, or `Failed`.
+  - Exit 0: `yr` absent from PATH without `--yr` (`yara-unavailable` finding emitted).
+- Added decoupled Gradle source set and task `yaraIntegrationTest` (`cli/build.gradle.kts`, `cli/src/yaraIntegrationTest/kotlin/io/github/arshxm/separ/cli/YrIntegrationTest.kt`) skipping with `Assumptions.assumeTrue` if `yr` is absent or not `yara-x-cli 1.23.0` and using synthetic DEX-like fixtures only; live `yaraIntegrationTest` caught missing `-m` on `yr scan`, so `-m` was added in `YrProcessScanner.buildScanCommand` to emit rule metadata.
+- Closed the two untested malformed-NDJSON branches in `YrProcessScannerTest` (Task 0).
+- Automated test suite: **180 tests passing across 19 test suites with 0 failures, 0 errors, and 0 skipped.**
+  - `SeparCliTest`: 14 tests
+  - `ResilientZipExtractorTest`: 10 tests
+  - `ArscLibBehaviorTest`: 5 tests
+  - `ManifestParserTest`: 9 tests
+  - `ManifestTextFormatterTest`: 5 tests
+  - `FindingTest`: 5 tests
+  - `ScanPipelineTest`: 22 tests
+  - `RuleEvaluatorTest`: 25 tests
+  - `RuleLintTest`: 2 tests
+  - `YamlRuleLoaderTest`: 9 tests
+  - `ApkSigBehaviorTest`: 4 tests
+  - `SignatureInspectorTest`: 9 tests
+  - `EvidenceSanitizerTest`: 10 tests
+  - `FakeYaraScannerTest`: 2 tests
+  - `SyntheticYaraFindingsTest`: 6 tests
+  - `YaraFindingMapperTest`: 15 tests
+  - `YrMatchDecoderTest`: 4 tests
+  - `YrNdjsonParserTest`: 4 tests
+  - `YrProcessScannerTest`: 20 tests
 
 ### Step 2c-1: Core `yr` Process Runner & NDJSON/Stderr Parsers
 - Implemented `ProcessRunner`, `ManagedProcess`, and `ProcessBuilderProcessRunner` in `core/yara/ProcessRunner.kt` (capturing stdout/stderr concurrently on daemon threads, waiting with/without timeout, `destroyForcibly()`).
@@ -236,6 +269,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `./gradlew test` to verify all 163 existing tests pass cleanly.
+2. Run `./gradlew test` to verify all 180 existing tests pass cleanly.
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
-4. M2 in progress; await developer review before starting Step 2c-2.
+4. M2 in progress; await developer review before starting Step 2d.

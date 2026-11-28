@@ -135,16 +135,17 @@ class YrProcessScannerTest {
         assertEquals("scan", observedCmd[1])
         assertEquals("--output-format", observedCmd[2])
         assertEquals("ndjson", observedCmd[3])
-        assertEquals("-s=4096", observedCmd[4])
+        assertEquals("-m", observedCmd[4])
+        assertEquals("-s=4096", observedCmd[5])
         assertFalse(observedCmd.contains("-p"), "Default command must omit -p")
         assertFalse(observedCmd.contains("-a"), "Null timeout must omit -a")
-        assertEquals(rulesDir.toString(), observedCmd[5])
-        assertTrue(Path.of(observedCmd[6]).fileName.toString().startsWith("separ-sentinel-"))
-        assertTrue(Path.of(observedCmd[7]).fileName.toString().startsWith("separ-yara-"))
+        assertEquals(rulesDir.toString(), observedCmd[6])
+        assertTrue(Path.of(observedCmd[7]).fileName.toString().startsWith("separ-sentinel-"))
+        assertTrue(Path.of(observedCmd[8]).fileName.toString().startsWith("separ-yara-"))
         assertEquals("rule separ_sentinel { condition: true }\n", observedSentinelText)
         // Sentinel file deleted afterwards
-        assertFalse(Files.exists(Path.of(observedCmd[6])))
         assertFalse(Files.exists(Path.of(observedCmd[7])))
+        assertFalse(Files.exists(Path.of(observedCmd[8])))
     }
 
     @Test
@@ -174,9 +175,43 @@ class YrProcessScannerTest {
         val result = scanner.scan(sequenceOf(entry("classes.dex")))
         assertTrue(result is YaraRunResult.Completed)
         assertEquals(
-            listOf("yr", "scan", "--output-format", "ndjson", "-s=4096", "-p", "4", "-a", "20", rulesDir.toString()),
-            observedCmd.subList(0, 10)
+            listOf("yr", "scan", "--output-format", "ndjson", "-m", "-s=4096", "-p", "4", "-a", "20", rulesDir.toString()),
+            observedCmd.subList(0, 11)
         )
+    }
+
+    @Test
+    fun `test command construction includes -m so rule metadata is printed`() {
+        val rulesDir = testTempRoot.resolve("rules")
+        var observedCmd: List<String> = emptyList()
+
+        val runner = defaultVersionOkHandler { cmd ->
+            observedCmd = cmd
+            val piecePath = Path.of(cmd.last()).resolve("piece-0001.bin").toString().replace("\\", "\\\\")
+            FakeProcessRunner.FakeProcessSpec(
+                stdout = """{"path":"$piecePath","rules":[{"identifier":"separ_sentinel","tags":[],"meta":[],"strings":[]}]}""",
+                exitCode = 0
+            )
+        }
+
+        val result = YrProcessScanner(
+            YrScannerConfig(
+                rulesPaths = listOf(rulesDir),
+                processRunner = runner,
+                tempParentDir = testTempRoot
+            )
+        ).scan(sequenceOf(entry("classes.dex")))
+
+        assertTrue(result is YaraRunResult.Completed)
+        val mIndex = observedCmd.indexOf("-m")
+        val rulesIndex = observedCmd.indexOf(rulesDir.toString())
+        val sentinelIndex = observedCmd.indexOfFirst { Path.of(it).fileName.toString().startsWith("separ-sentinel-") }
+        val targetDirIndex = observedCmd.lastIndex
+
+        assertTrue(mIndex >= 0, "Command must include -m: $observedCmd")
+        assertTrue(mIndex < rulesIndex, "-m must appear before rules path: $observedCmd")
+        assertTrue(mIndex < sentinelIndex, "-m must appear before sentinel path: $observedCmd")
+        assertTrue(mIndex < targetDirIndex, "-m must appear before target temp dir: $observedCmd")
     }
 
     @Test
@@ -543,5 +578,61 @@ class YrProcessScannerTest {
         assertEquals(1, completed.unscannedEntries.size)
         assertEquals("broken.dex", completed.unscannedEntries[0].entryName)
         assertNull(completed.matches.firstOrNull())
+    }
+
+    @Test
+    fun `test malformed ndjson with timeout limit and timeout signal returns Timeout with empty partial matches`() {
+        val runner = defaultVersionOkHandler {
+            FakeProcessRunner.FakeProcessSpec(
+                stdout = "{not valid json",
+                stderr = "error: timeout",
+                exitCode = 0
+            )
+        }
+
+        val result = YrProcessScanner(
+            YrScannerConfig(
+                rulesPaths = listOf(testTempRoot.resolve("rules")),
+                timeoutSeconds = 12,
+                requestedThreads = 2,
+                processRunner = runner,
+                tempParentDir = testTempRoot
+            )
+        ).scan(sequenceOf(entry("classes.dex")))
+
+        assertEquals(
+            YaraRunResult.Timeout(
+                elapsedSeconds = 12,
+                namedEntries = emptyList(),
+                partialMatches = emptyList(),
+                requestedThreads = 2
+            ),
+            result
+        )
+    }
+
+    @Test
+    fun `test malformed ndjson with no timeout signal returns Failed`() {
+        val runner = defaultVersionOkHandler {
+            FakeProcessRunner.FakeProcessSpec(
+                stdout = "{not valid json",
+                stderr = "",
+                exitCode = 0
+            )
+        }
+
+        val result = YrProcessScanner(
+            YrScannerConfig(
+                rulesPaths = listOf(testTempRoot.resolve("rules")),
+                timeoutSeconds = 12,
+                processRunner = runner,
+                tempParentDir = testTempRoot
+            )
+        ).scan(sequenceOf(entry("classes.dex")))
+
+        assertTrue(result is YaraRunResult.Failed)
+        val failed = result as YaraRunResult.Failed
+        assertEquals("Failed to parse YARA ndjson output", failed.message)
+        assertFalse(failed.detail.isNullOrBlank())
     }
 }

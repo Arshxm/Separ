@@ -35,6 +35,13 @@ sourceSets.main {
     resources.srcDir(layout.buildDirectory.dir("generated/rules-resources"))
 }
 
+val yaraIntegrationTestSourceSet = sourceSets.create("yaraIntegrationTest") {
+    kotlin.srcDir("src/yaraIntegrationTest/kotlin")
+    resources.srcDir("src/yaraIntegrationTest/resources")
+    compileClasspath += sourceSets.main.get().output + configurations.testRuntimeClasspath.get()
+    runtimeClasspath += output + compileClasspath
+}
+
 tasks.processResources {
     dependsOn(copyRules)
 }
@@ -52,4 +59,13 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+}
+
+tasks.register<Test>("yaraIntegrationTest") {
+    description = "Runs integration tests against a local yr 1.23.0 binary (decoupled from default test)."
+    group = "verification"
+    testClassesDirs = yaraIntegrationTestSourceSet.output.classesDirs
+    classpath = yaraIntegrationTestSourceSet.runtimeClasspath
+    useJUnitPlatform()
+    shouldRunAfter(tasks.test)
 }

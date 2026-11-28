@@ -236,6 +236,7 @@ class YrProcessScanner(
             add("scan")
             add("--output-format")
             add("ndjson")
+            add("-m")
             add("-s=4096")
             config.requestedThreads?.let { threads ->
                 add("-p")

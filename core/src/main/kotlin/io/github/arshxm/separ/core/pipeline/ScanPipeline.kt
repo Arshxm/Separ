@@ -16,6 +16,11 @@ import io.github.arshxm.separ.core.rules.RuleEvaluator
 import io.github.arshxm.separ.core.rules.YamlRule
 import io.github.arshxm.separ.core.signing.SignatureInspector
 import io.github.arshxm.separ.core.util.EvidenceSanitizer
+import io.github.arshxm.separ.core.yara.SyntheticYaraFindings
+import io.github.arshxm.separ.core.yara.YaraEntrySource
+import io.github.arshxm.separ.core.yara.YaraFindingMapper
+import io.github.arshxm.separ.core.yara.YaraRunResult
+import io.github.arshxm.separ.core.yara.YaraScanner
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
@@ -58,7 +63,8 @@ enum class ScanStage {
     EXTRACT,
     MANIFEST,
     SIGNING,
-    RULES
+    RULES,
+    YARA
 }
 
 /**
@@ -141,6 +147,7 @@ object ScanPipeline {
         source: ApkSource,
         rules: List<YamlRule>,
         options: ScanOptions = ScanOptions(),
+        yaraScanner: YaraScanner? = null,
         onStage: (ScanStage) -> Unit = {}
     ): ScanReport {
         val apkBytes = source.readBytes()
@@ -217,6 +224,37 @@ object ScanPipeline {
         )
         allFindings.addAll(ruleFindings)
 
+        // 5. Stage: YARA (optional; runs only when a YaraScanner is supplied)
+        val yaraOutcome = if (yaraScanner != null) {
+            onStage(ScanStage.YARA)
+            val yaraEntries = buildYaraEntries(extracted.entries, synthesizedText)
+            val outcome = yaraScanner.scan(yaraEntries)
+            when (outcome) {
+                is YaraRunResult.Completed -> {
+                    allFindings.addAll(YaraFindingMapper.map(outcome.matches))
+                }
+                is YaraRunResult.Unavailable -> {
+                    allFindings.add(SyntheticYaraFindings.buildUnavailableFinding())
+                }
+                is YaraRunResult.Timeout -> {
+                    allFindings.add(
+                        SyntheticYaraFindings.buildTimeoutFinding(
+                            elapsedSeconds = outcome.elapsedSeconds,
+                            namedEntries = outcome.namedEntries,
+                            requestedThreads = outcome.requestedThreads
+                        )
+                    )
+                    allFindings.addAll(YaraFindingMapper.map(outcome.partialMatches))
+                }
+                is YaraRunResult.IncompatibleVersion,
+                is YaraRunResult.RulesRejected,
+                is YaraRunResult.Failed -> Unit
+            }
+            outcome
+        } else {
+            null
+        }
+
         // Deterministic sorting
         val sortedFindings = FindingOrder.sort(allFindings)
 
@@ -230,8 +268,47 @@ object ScanPipeline {
             ),
             findings = sortedFindings,
             synthesizedManifest = synthesizedText,
-            parsedManifest = parsedManifest
+            parsedManifest = parsedManifest,
+            yaraOutcome = yaraOutcome
         )
+    }
+
+    private fun buildYaraEntries(
+        extractedEntries: List<io.github.arshxm.separ.core.extract.ExtractedEntry>,
+        synthesizedManifest: String?
+    ): Sequence<YaraEntrySource> {
+        val archivePieces = extractedEntries.asSequence()
+            .filter { isYaraEligibleEntry(it.name) }
+            .map { entry ->
+                YaraEntrySource(entry.name) { ByteArrayInputStream(entry.data) }
+            }
+        val manifestPiece = if (synthesizedManifest != null) {
+            sequenceOf(
+                YaraEntrySource("AndroidManifest.xml") {
+                    ByteArrayInputStream(synthesizedManifest.toByteArray(Charsets.UTF_8))
+                }
+            )
+        } else {
+            emptySequence()
+        }
+        return archivePieces + manifestPiece
+    }
+
+    private fun isYaraEligibleEntry(name: String): Boolean {
+        if (name.endsWith("/")) return false
+        if (name.startsWith("classes") && name.endsWith(".dex") && !name.contains('/')) {
+            return true
+        }
+        if (name.startsWith("lib/") && name.endsWith(".so")) {
+            val parts = name.split('/')
+            if (parts.size == 3 && parts[1].isNotEmpty() && parts[2].length > 3) {
+                return true
+            }
+        }
+        if (name.startsWith("assets/")) {
+            return true
+        }
+        return false
     }
 
     private fun mapAnomalyToFinding(anomaly: ExtractionAnomaly): Finding {

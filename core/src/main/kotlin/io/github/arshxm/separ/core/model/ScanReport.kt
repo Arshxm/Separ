@@ -1,6 +1,7 @@
 package io.github.arshxm.separ.core.model
 
 import io.github.arshxm.separ.core.manifest.ParsedManifest
+import io.github.arshxm.separ.core.yara.YaraRunResult
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
@@ -31,5 +32,7 @@ data class ScanReport(
     @Transient
     val synthesizedManifest: String? = null,
     @Transient
-    val parsedManifest: ParsedManifest? = null
+    val parsedManifest: ParsedManifest? = null,
+    @Transient
+    val yaraOutcome: YaraRunResult? = null
 )

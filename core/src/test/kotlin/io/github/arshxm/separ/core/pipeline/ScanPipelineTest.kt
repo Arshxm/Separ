@@ -13,6 +13,12 @@ import io.github.arshxm.separ.core.model.Severity
 import io.github.arshxm.separ.core.model.Source
 import io.github.arshxm.separ.core.rules.YamlRuleLoader
 import io.github.arshxm.separ.core.signing.SignatureInspector
+import io.github.arshxm.separ.core.yara.FakeYaraScanner
+import io.github.arshxm.separ.core.yara.RawPatternMatch
+import io.github.arshxm.separ.core.yara.RawYaraMatch
+import io.github.arshxm.separ.core.yara.YaraMetaEntry
+import io.github.arshxm.separ.core.yara.YaraMetaValue
+import io.github.arshxm.separ.core.yara.YaraRunResult
 import kotlinx.serialization.encodeToString
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -507,5 +513,224 @@ class ScanPipelineTest {
             "An entry in this archive contains directory traversal characters. Standard extractors may write files outside the target directory if they do not check entry paths. This is a reason to look, not a conclusion.",
             finding.explanation
         )
+    }
+
+    @Test
+    fun `test ScanReport JSON with transient yaraOutcome equals JSON without it`() {
+        val zipBytes = ZipFixtureBuilder.createStandardZip(
+            listOf("AndroidManifest.xml" to createAxmlBytes())
+        )
+        val source = ByteArrayApkSource("transient_yara.apk", zipBytes)
+        val reportWithout = ScanPipeline.scan(source = source, rules = loadSeedRules())
+        assertNull(reportWithout.yaraOutcome)
+
+        val reportWith = reportWithout.copy(
+            yaraOutcome = YaraRunResult.Failed("engine failed", "exitCode=1")
+        )
+        val jsonWithout = SeparJson.compact.encodeToString(reportWithout)
+        val jsonWith = SeparJson.compact.encodeToString(reportWith)
+
+        assertEquals(jsonWithout, jsonWith)
+        assertFalse(jsonWith.contains("yaraOutcome"))
+    }
+
+    @Test
+    fun `test pipeline without yaraScanner leaves output identical to baseline and skips YARA stage`() {
+        val zipBytes = ZipFixtureBuilder.createStandardZip(
+            listOf("AndroidManifest.xml" to createAxmlBytes())
+        )
+        val source = ByteArrayApkSource("baseline.apk", zipBytes)
+        val rules = loadSeedRules()
+
+        val stagesDefault = mutableListOf<ScanStage>()
+        val reportDefault = ScanPipeline.scan(source = source, rules = rules, onStage = { stagesDefault.add(it) })
+
+        val stagesNull = mutableListOf<ScanStage>()
+        val reportNull = ScanPipeline.scan(
+            source = source,
+            rules = rules,
+            yaraScanner = null,
+            onStage = { stagesNull.add(it) }
+        )
+
+        assertEquals(listOf(ScanStage.EXTRACT, ScanStage.MANIFEST, ScanStage.SIGNING, ScanStage.RULES), stagesNull)
+        assertEquals(stagesDefault, stagesNull)
+        assertEquals(
+            SeparJson.compact.encodeToString(reportDefault),
+            SeparJson.compact.encodeToString(reportNull)
+        )
+        assertNull(reportNull.yaraOutcome)
+    }
+
+    @Test
+    fun `test pipeline YARA Completed adds sorted YARA findings after YARA stage`() {
+        val zipBytes = ZipFixtureBuilder.createStandardZip(
+            listOf(
+                "AndroidManifest.xml" to createAxmlBytes(),
+                "classes.dex" to "dex payload".toByteArray()
+            )
+        )
+        val yaraMatch = RawYaraMatch(
+            ruleId = "Android_Malicious_Test",
+            entryName = "classes.dex",
+            tags = listOf("test"),
+            meta = listOf(
+                YaraMetaEntry("title", YaraMetaValue.StringValue("Malicious pattern matched")),
+                YaraMetaEntry("explanation", YaraMetaValue.StringValue("Matched test bytes.")),
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("malicious")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("high"))
+            ),
+            strings = listOf(RawPatternMatch("\$m", 0L, "dex"))
+        )
+        val fakeScanner = FakeYaraScanner(YaraRunResult.Completed(matches = listOf(yaraMatch)))
+        val stages = mutableListOf<ScanStage>()
+
+        val report = ScanPipeline.scan(
+            source = ByteArrayApkSource("yara_hit.apk", zipBytes),
+            rules = loadSeedRules(),
+            yaraScanner = fakeScanner,
+            onStage = { stages.add(it) }
+        )
+
+        assertEquals(
+            listOf(ScanStage.EXTRACT, ScanStage.MANIFEST, ScanStage.SIGNING, ScanStage.RULES, ScanStage.YARA),
+            stages
+        )
+        assertEquals(1, fakeScanner.scanCount)
+        assertEquals("Android_Malicious_Test", report.findings.first().id)
+        assertEquals(Source.YARA, report.findings.first().source)
+        assertEquals(Severity.MALICIOUS, report.findings.first().severity)
+        assertTrue(report.yaraOutcome is YaraRunResult.Completed)
+    }
+
+    @Test
+    fun `test pipeline YARA Unavailable emits yara-unavailable finding`() {
+        val zipBytes = ZipFixtureBuilder.createStandardZip(
+            listOf("AndroidManifest.xml" to createAxmlBytes())
+        )
+        val fakeScanner = FakeYaraScanner(YaraRunResult.Unavailable("yr not on PATH"))
+        val report = ScanPipeline.scan(
+            source = ByteArrayApkSource("yara_unavail.apk", zipBytes),
+            rules = emptyList(),
+            yaraScanner = fakeScanner
+        )
+
+        val finding = report.findings.firstOrNull { it.id == "yara-unavailable" }
+        assertNotNull(finding)
+        assertEquals(Source.HEURISTIC, finding!!.source)
+        assertEquals(Severity.INFO, finding.severity)
+        assertEquals(Confidence.MEDIUM, finding.confidence)
+        assertTrue(report.yaraOutcome is YaraRunResult.Unavailable)
+    }
+
+    @Test
+    fun `test pipeline YARA Timeout emits yara-scan-timeout and partial match findings`() {
+        val zipBytes = ZipFixtureBuilder.createStandardZip(
+            listOf(
+                "AndroidManifest.xml" to createAxmlBytes(),
+                "classes.dex" to "dex".toByteArray(),
+                "classes2.dex" to "dex2".toByteArray()
+            )
+        )
+        val partial = RawYaraMatch(
+            ruleId = "Partial_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("title", YaraMetaValue.StringValue("Partial match")),
+                YaraMetaEntry("explanation", YaraMetaValue.StringValue("Matched before timeout. This is a reason to look, not a conclusion.")),
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("suspicious")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("medium"))
+            ),
+            strings = emptyList()
+        )
+        val fakeScanner = FakeYaraScanner(
+            YaraRunResult.Timeout(
+                elapsedSeconds = 15,
+                namedEntries = listOf("classes2.dex"),
+                partialMatches = listOf(partial),
+                requestedThreads = 1
+            )
+        )
+
+        val report = ScanPipeline.scan(
+            source = ByteArrayApkSource("yara_timeout.apk", zipBytes),
+            rules = emptyList(),
+            yaraScanner = fakeScanner
+        )
+
+        val timeoutFinding = report.findings.firstOrNull { it.id == "yara-scan-timeout" }
+        assertNotNull(timeoutFinding)
+        assertEquals("classes2.dex", timeoutFinding!!.location)
+        assertTrue(timeoutFinding.evidence.contains("about 15 seconds"))
+
+        val partialFinding = report.findings.firstOrNull { it.id == "Partial_Rule" }
+        assertNotNull(partialFinding)
+        assertEquals(Source.YARA, partialFinding!!.source)
+    }
+
+    @Test
+    fun `test pipeline YARA IncompatibleVersion RulesRejected and Failed store transient outcome with no YARA findings and unchanged JSON`() {
+        val zipBytes = ZipFixtureBuilder.createStandardZip(
+            listOf("AndroidManifest.xml" to createAxmlBytes())
+        )
+        val source = ByteArrayApkSource("yara_failures.apk", zipBytes)
+        val rules = loadSeedRules()
+        val baselineReport = ScanPipeline.scan(source = source, rules = rules)
+        val baselineJson = SeparJson.compact.encodeToString(baselineReport)
+
+        val outcomes = listOf(
+            YaraRunResult.IncompatibleVersion("1.22.0", "1.23.0"),
+            YaraRunResult.RulesRejected("error[E001]: syntax error", "bad.yar", 3),
+            YaraRunResult.Failed("scan failed", "exitCode=1")
+        )
+
+        for (outcome in outcomes) {
+            val report = ScanPipeline.scan(
+                source = source,
+                rules = rules,
+                yaraScanner = FakeYaraScanner(outcome)
+            )
+            assertEquals(outcome, report.yaraOutcome)
+            assertTrue(report.findings.none { it.source == Source.YARA || it.id == "yara-unavailable" || it.id == "yara-scan-timeout" })
+            assertEquals(baselineJson, SeparJson.compact.encodeToString(report))
+        }
+    }
+
+    @Test
+    fun `test pipeline YARA piece selection includes dex so assets and synthesized manifest and excludes res png`() {
+        val axml = createAxmlBytes()
+        val zipBytes = ZipFixtureBuilder.createStandardZip(
+            listOf(
+                "AndroidManifest.xml" to axml,
+                "classes.dex" to "dex1".toByteArray(),
+                "classes2.dex" to "dex2".toByteArray(),
+                "lib/arm64-v8a/libpayload.so" to "so-bytes".toByteArray(),
+                "assets/config.bin" to "asset-bytes".toByteArray(),
+                "res/drawable/icon.png" to "png-bytes".toByteArray()
+            )
+        )
+        val fakeScanner = FakeYaraScanner(YaraRunResult.Completed(emptyList()))
+        ScanPipeline.scan(
+            source = ByteArrayApkSource("pieces.apk", zipBytes),
+            rules = emptyList(),
+            yaraScanner = fakeScanner
+        )
+
+        val entryNames = fakeScanner.lastScannedEntries.map { it.name }
+        assertEquals(
+            listOf(
+                "classes.dex",
+                "classes2.dex",
+                "lib/arm64-v8a/libpayload.so",
+                "assets/config.bin",
+                "AndroidManifest.xml"
+            ),
+            entryNames
+        )
+        assertFalse(entryNames.contains("res/drawable/icon.png"))
+
+        val manifestStreamText = fakeScanner.lastScannedEntries.last().openStream().bufferedReader().readText()
+        assertTrue(manifestStreamText.contains("<!-- Reconstructed AndroidManifest.xml"))
     }
 }

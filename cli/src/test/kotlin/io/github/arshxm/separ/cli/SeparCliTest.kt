@@ -4,9 +4,19 @@ import com.reandroid.arsc.chunk.xml.ResXmlDocument
 import io.github.arshxm.separ.core.model.ScanReport
 import io.github.arshxm.separ.core.model.SeparJson
 import io.github.arshxm.separ.core.model.SeparVersion
+import io.github.arshxm.separ.core.model.Source
+import io.github.arshxm.separ.core.yara.RawPatternMatch
+import io.github.arshxm.separ.core.yara.RawYaraMatch
+import io.github.arshxm.separ.core.yara.YaraEntrySource
+import io.github.arshxm.separ.core.yara.YaraMetaEntry
+import io.github.arshxm.separ.core.yara.YaraMetaValue
+import io.github.arshxm.separ.core.yara.YaraRunResult
+import io.github.arshxm.separ.core.yara.YaraScanner
+import io.github.arshxm.separ.core.yara.YrScannerConfig
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -28,6 +38,27 @@ class SeparCliTest {
         val err = PrintStream(errBytes, true, StandardCharsets.UTF_8.name())
 
         val exitCode = executeCli(args.toList().toTypedArray(), out, err)
+        out.flush()
+        err.flush()
+
+        return CliResult(
+            exitCode = exitCode,
+            stdout = outBytes.toString(StandardCharsets.UTF_8.name()),
+            stderr = errBytes.toString(StandardCharsets.UTF_8.name()),
+            stdoutBytes = outBytes.toByteArray()
+        )
+    }
+
+    private fun runCliWithYaraFactory(
+        factory: (YrScannerConfig) -> YaraScanner,
+        vararg args: String
+    ): CliResult {
+        val outBytes = ByteArrayOutputStream()
+        val errBytes = ByteArrayOutputStream()
+        val out = PrintStream(outBytes, true, StandardCharsets.UTF_8.name())
+        val err = PrintStream(errBytes, true, StandardCharsets.UTF_8.name())
+
+        val exitCode = executeCliWithYaraFactory(args.toList().toTypedArray(), out, err, factory)
         out.flush()
         err.flush()
 
@@ -373,6 +404,216 @@ class SeparCliTest {
         assertEquals(0, jsonResult.exitCode)
         println("=== SAMPLE MULTI-RULE JSON OUTPUT ===")
         println(jsonResult.stdout)
+    }
+
+    @Test
+    fun `test CLI --yara-rules with injected fake emits findings in text and json with null timeout and threads`(@TempDir tempDir: Path) {
+        val apkFile = tempDir.resolve("yara_cli.apk").toFile()
+        createStandardZip(
+            apkFile,
+            listOf(
+                "AndroidManifest.xml" to buildGoldenAxml(),
+                "classes.dex" to "dex payload".toByteArray()
+            )
+        )
+        val yaraRulesDir = tempDir.resolve("yara_rules").toFile().apply { mkdirs() }
+
+        var capturedConfig: YrScannerConfig? = null
+        val factory: (YrScannerConfig) -> YaraScanner = { cfg ->
+            capturedConfig = cfg
+            object : YaraScanner {
+                override fun scan(entries: Sequence<YaraEntrySource>): YaraRunResult {
+                    entries.toList()
+                    return YaraRunResult.Completed(
+                        matches = listOf(
+                            RawYaraMatch(
+                                ruleId = "Yara_Cli_Test_Rule",
+                                entryName = "classes.dex",
+                                tags = emptyList(),
+                                meta = listOf(
+                                    YaraMetaEntry("title", YaraMetaValue.StringValue("YARA probe hit")),
+                                    YaraMetaEntry("explanation", YaraMetaValue.StringValue("Matched synthetic marker. This is a reason to look, not a conclusion.")),
+                                    YaraMetaEntry("severity", YaraMetaValue.StringValue("suspicious")),
+                                    YaraMetaEntry("confidence", YaraMetaValue.StringValue("high"))
+                                ),
+                                strings = listOf(RawPatternMatch("\$p", 0L, "dex"))
+                            )
+                        )
+                    )
+                }
+            }
+        }
+
+        val jsonRes = runCliWithYaraFactory(
+            factory,
+            apkFile.absolutePath,
+            "--yara-rules",
+            yaraRulesDir.absolutePath,
+            "--format",
+            "json"
+        )
+        assertEquals(0, jsonRes.exitCode, "stderr=${jsonRes.stderr}")
+        assertNull(capturedConfig?.timeoutSeconds)
+        assertNull(capturedConfig?.requestedThreads)
+        val report = SeparJson.compact.decodeFromString<ScanReport>(jsonRes.stdout.trim())
+        val yaraFinding = report.findings.firstOrNull { it.id == "Yara_Cli_Test_Rule" }
+        assertNotNull(yaraFinding)
+        assertEquals(Source.YARA, yaraFinding!!.source)
+
+        val textRes = runCliWithYaraFactory(
+            factory,
+            apkFile.absolutePath,
+            "--yara-rules",
+            yaraRulesDir.absolutePath,
+            "--format",
+            "text"
+        )
+        assertEquals(0, textRes.exitCode)
+        assertTrue(textRes.stdout.contains("YARA probe hit"))
+        assertTrue(textRes.stdout.contains("classes.dex"))
+    }
+
+    @Test
+    fun `test CLI --yr with missing path exits 1 naming the path`(@TempDir tempDir: Path) {
+        val apkFile = tempDir.resolve("yr_missing.apk").toFile()
+        createStandardZip(apkFile, listOf("AndroidManifest.xml" to buildGoldenAxml()))
+        val yaraRulesDir = tempDir.resolve("yara_rules").toFile().apply { mkdirs() }
+        val missingYrPath = tempDir.resolve("nonexistent_yr.exe").toFile().absolutePath
+
+        val res = runCli(
+            apkFile.absolutePath,
+            "--yara-rules",
+            yaraRulesDir.absolutePath,
+            "--yr",
+            missingYrPath
+        )
+        assertEquals(1, res.exitCode)
+        assertTrue(res.stderr.contains(missingYrPath), "stderr must name the missing --yr path: ${res.stderr}")
+    }
+
+    @Test
+    fun `test CLI RulesRejected exits 1 naming rule file and line`(@TempDir tempDir: Path) {
+        val apkFile = tempDir.resolve("yara_bad_rule.apk").toFile()
+        createStandardZip(apkFile, listOf("AndroidManifest.xml" to buildGoldenAxml()))
+        val yaraRulesDir = tempDir.resolve("yara_rules").toFile().apply { mkdirs() }
+
+        val res = runCliWithYaraFactory(
+            {
+                object : YaraScanner {
+                    override fun scan(entries: Sequence<YaraEntrySource>): YaraRunResult {
+                        return YaraRunResult.RulesRejected(
+                            message = "error[E001]: syntax error",
+                            file = "broken_rule.yar",
+                            line = 12
+                        )
+                    }
+                }
+            },
+            apkFile.absolutePath,
+            "--yara-rules",
+            yaraRulesDir.absolutePath
+        )
+
+        assertEquals(1, res.exitCode)
+        assertTrue(res.stderr.contains("broken_rule.yar"), "stderr must name rule file: ${res.stderr}")
+        assertTrue(res.stderr.contains("12"), "stderr must name rule line: ${res.stderr}")
+    }
+
+    @Test
+    fun `test CLI --yr without --yara-rules exits 2`(@TempDir tempDir: Path) {
+        val apkFile = tempDir.resolve("yr_only.apk").toFile()
+        createStandardZip(apkFile, listOf("AndroidManifest.xml" to buildGoldenAxml()))
+
+        val res = runCli(apkFile.absolutePath, "--yr", "yr")
+        assertEquals(2, res.exitCode)
+        assertTrue(res.stderr.contains("--yr requires --yara-rules"))
+    }
+
+    @Test
+    fun `test CLI --dump-manifest with --yara-rules or --yr exits 2`(@TempDir tempDir: Path) {
+        val apkFile = tempDir.resolve("dump_conflict.apk").toFile()
+        createStandardZip(apkFile, listOf("AndroidManifest.xml" to buildGoldenAxml()))
+        val yaraRulesDir = tempDir.resolve("yara_rules").toFile().apply { mkdirs() }
+
+        val resYaraRules = runCli(
+            apkFile.absolutePath,
+            "--dump-manifest",
+            "--yara-rules",
+            yaraRulesDir.absolutePath
+        )
+        assertEquals(2, resYaraRules.exitCode)
+        assertTrue(resYaraRules.stderr.contains("--dump-manifest is mutually exclusive"))
+
+        val resYr = runCli(
+            apkFile.absolutePath,
+            "--dump-manifest",
+            "--yr",
+            "yr"
+        )
+        assertEquals(2, resYr.exitCode)
+        assertTrue(resYr.stderr.contains("--dump-manifest is mutually exclusive"))
+    }
+
+    @Test
+    fun `test CLI yr absent without --yr emits yara-unavailable finding and exits 0`(@TempDir tempDir: Path) {
+        val apkFile = tempDir.resolve("yr_absent.apk").toFile()
+        createStandardZip(apkFile, listOf("AndroidManifest.xml" to buildGoldenAxml()))
+        val yaraRulesDir = tempDir.resolve("yara_rules").toFile().apply { mkdirs() }
+
+        val res = runCliWithYaraFactory(
+            {
+                object : YaraScanner {
+                    override fun scan(entries: Sequence<YaraEntrySource>): YaraRunResult {
+                        return YaraRunResult.Unavailable("Cannot run program \"yr\"")
+                    }
+                }
+            },
+            apkFile.absolutePath,
+            "--yara-rules",
+            yaraRulesDir.absolutePath,
+            "--format",
+            "json"
+        )
+
+        assertEquals(0, res.exitCode, "stderr=${res.stderr}")
+        val report = SeparJson.compact.decodeFromString<ScanReport>(res.stdout.trim())
+        assertTrue(report.findings.any { it.id == "yara-unavailable" })
+    }
+
+    @Test
+    fun `test CLI IncompatibleVersion and Failed exit 1 with sanitized stderr`(@TempDir tempDir: Path) {
+        val apkFile = tempDir.resolve("yr_fail_outcomes.apk").toFile()
+        createStandardZip(apkFile, listOf("AndroidManifest.xml" to buildGoldenAxml()))
+        val yaraRulesDir = tempDir.resolve("yara_rules").toFile().apply { mkdirs() }
+
+        val resIncompatible = runCliWithYaraFactory(
+            {
+                object : YaraScanner {
+                    override fun scan(entries: Sequence<YaraEntrySource>): YaraRunResult =
+                        YaraRunResult.IncompatibleVersion("1.22.0", "1.23.0")
+                }
+            },
+            apkFile.absolutePath,
+            "--yara-rules",
+            yaraRulesDir.absolutePath
+        )
+        assertEquals(1, resIncompatible.exitCode)
+        assertTrue(resIncompatible.stderr.contains("1.22.0"))
+        assertTrue(resIncompatible.stderr.contains("1.23.0"))
+
+        val resFailed = runCliWithYaraFactory(
+            {
+                object : YaraScanner {
+                    override fun scan(entries: Sequence<YaraEntrySource>): YaraRunResult =
+                        YaraRunResult.Failed("YARA scan failed", "exitCode=1")
+                }
+            },
+            apkFile.absolutePath,
+            "--yara-rules",
+            yaraRulesDir.absolutePath
+        )
+        assertEquals(1, resFailed.exitCode)
+        assertTrue(resFailed.stderr.contains("YARA scan failed"))
     }
 }
 
