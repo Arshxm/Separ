@@ -316,8 +316,8 @@ class YaraFindingMapperTest {
 
     @Test
     fun `test mapper hostile characters in match text are sanitized in evidence`() {
-        // Hostile match text with ANSI ESC sequence, bidi override (RLO \u202E), and null byte
-        val hostileMatchEscaped = "prefix\\x1b[31mred\\xe2\\x80\\xaereversed\\x00suffix"
+        // Hostile match text (already decoded) with ANSI ESC sequence, bidi override (RLO \u202E), and null byte
+        val hostileMatchDecoded = "prefix\u001b[31mred\u202ereversed\u0000suffix"
         val rawMatch = RawYaraMatch(
             ruleId = "Hostile_Match_Rule",
             entryName = "classes.dex",
@@ -330,7 +330,7 @@ class YaraFindingMapperTest {
                 RawPatternMatch(
                     identifier = "\$hostile",
                     offset = 255L, // 0xFF
-                    match = hostileMatchEscaped
+                    match = hostileMatchDecoded
                 )
             )
         )

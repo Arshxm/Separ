@@ -7,13 +7,45 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Step 2b: Core YARA Interface, RawYaraMatch Mapper & Fake Scanner (Done)**
-- **Next Step:** **Step 2c: yr runner, --yara-rules/--yr wiring, separate yaraIntegrationTest task**
+- **Current Step:** **Step 2c-1: Core `yr` Process Runner & NDJSON/Stderr Parsers (Done)**
+- **Next Step:** **Step 2c-2: pipeline YARA stage, --yara-rules/--yr CLI wiring, yaraIntegrationTest task**
 - Rust cdylib spike is Step 2d.
 
 ---
 
 ## What Is Done
+
+### Step 2c-1: Core `yr` Process Runner & NDJSON/Stderr Parsers
+- Implemented `ProcessRunner`, `ManagedProcess`, and `ProcessBuilderProcessRunner` in `core/yara/ProcessRunner.kt` (capturing stdout/stderr concurrently on daemon threads, waiting with/without timeout, `destroyForcibly()`).
+- Implemented `YrScannerConfig` and `YrProcessScanner : YaraScanner` in `core/yara/`:
+  - Checks engine availability and minimum version (`1.23.0`) via `yr --version` (`Unavailable`, `IncompatibleVersion`, or `Failed`).
+  - Streams entries lazily into a private temp directory (`java.io.tmpdir`, prefix `separ-yara-`, POSIX `0700` when supported) under synthetic lowercase names (`piece-0001.bin`, ...), maintaining bidirectional maps and recording extraction `IOException`/`SecurityException` as `UnscannedEntry`.
+  - Appends a temporary `separ_sentinel` rule file (`rule separ_sentinel { condition: true }`) as an extra rules path; cleans up both temp dir and sentinel file in `try/finally` via `Files.walkFileTree` plus a JVM shutdown hook.
+  - Builds `yr scan --output-format ndjson -s=4096 [-p N] [-a SECS] <rules...> <tempdir>` (omitting `-p` and `-a` when null).
+  - Applies JVM-side `waitFor(timeoutSeconds + grace)` using unverified heuristic `grace = max(2, 1 + ceil(largestPieceBytes / 50 MiB))` seconds when `timeoutSeconds != null`, calling `destroyForcibly()` on expiration; waits without timeout when `timeoutSeconds == null`.
+- Implemented `YrNdjsonParser` (`core/yara/YrNdjsonParser.kt`) parsing `ndjson` lines into `RawYaraMatch` (preserving `StringValue`, `IntValue`, `FloatValue`, `BoolValue`, `BytesValue`, `Unknown`), splitting Windows/POSIX paths on `/` and `\`, dropping `separ_sentinel` while tracking completed pieces, and decoding `strings[*].match` once via `YrMatchDecoder.decodeText` (updated `YaraFindingMapper` to consume decoded `m.match` directly without double-decoding).
+- Implemented `YrStderrParser` (`core/yara/YrStderrParser.kt`) enforcing ADR 0017 diagnostic precedence: `error[E...` (`RulesRejected`) > timeout signals / JVM kill / missing sentinels excluding `UnscannedEntry` (`Timeout` when `timeoutSeconds != null`, else `Failed` with unfinished piece count) > generic non-zero exit (`Failed`); per-file `os error` lines become `UnscannedEntry`; `warning[...]` lines ignored.
+- Built `FakeProcessRunner`, `YrNdjsonParserTest`, and `YrProcessScannerTest` (100% fake-backed; default `.\gradlew.bat test` never runs `yr`).
+- Automated test suite: **163 tests passing across 19 test suites with 0 failures, 0 errors, and 0 skipped.**
+  - `SeparCliTest`: 7 tests
+  - `ResilientZipExtractorTest`: 10 tests
+  - `ArscLibBehaviorTest`: 5 tests
+  - `ManifestParserTest`: 9 tests
+  - `ManifestTextFormatterTest`: 5 tests
+  - `FindingTest`: 5 tests
+  - `ScanPipelineTest`: 15 tests
+  - `RuleEvaluatorTest`: 25 tests
+  - `RuleLintTest`: 2 tests
+  - `YamlRuleLoaderTest`: 9 tests
+  - `ApkSigBehaviorTest`: 4 tests
+  - `SignatureInspectorTest`: 9 tests
+  - `EvidenceSanitizerTest`: 10 tests
+  - `FakeYaraScannerTest`: 2 tests
+  - `SyntheticYaraFindingsTest`: 6 tests
+  - `YaraFindingMapperTest`: 15 tests
+  - `YrMatchDecoderTest`: 4 tests
+  - `YrNdjsonParserTest`: 4 tests
+  - `YrProcessScannerTest`: 17 tests
 
 ### Step 2b: Core YARA Interface, RawYaraMatch Mapper & Fake Scanner
 - Implemented core YARA interface and domain types in `core/yara/YaraTypes.kt` exactly per ADR 0017 section 4 Alternative A: `YaraScanner`, `YaraEntrySource`, `YaraRunResult` (`Completed`, `Unavailable`, `IncompatibleVersion`, `RulesRejected`, `Timeout`, `Failed`), `UnscannedEntry`, `RawYaraMatch`, `YaraMetaEntry`, `YaraMetaValue` (`StringValue`, `IntValue`, `FloatValue`, `BoolValue`, `BytesValue`, `Unknown`), and `RawPatternMatch`.
@@ -204,6 +236,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `./gradlew test` to verify all 142 existing tests pass cleanly.
+2. Run `./gradlew test` to verify all 163 existing tests pass cleanly.
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
-4. M2 in progress; await developer review before starting Step 2c.
+4. M2 in progress; await developer review before starting Step 2c-2.

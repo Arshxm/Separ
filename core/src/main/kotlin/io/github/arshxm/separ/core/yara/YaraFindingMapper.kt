@@ -185,7 +185,7 @@ object YaraFindingMapper {
             val capped = matches.take(MAX_OFFSETS_PER_PATTERN)
             for (m in capped) {
                 val hexOffset = "0x" + m.offset.toString(16).uppercase()
-                val decoded = YrMatchDecoder.decodeText(m.match)
+                val decoded = m.match
                 val cappedPreview = if (decoded.length > MAX_PREVIEW_LENGTH) {
                     decoded.substring(0, MAX_PREVIEW_LENGTH)
                 } else {

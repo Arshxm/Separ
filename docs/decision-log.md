@@ -656,7 +656,7 @@ The tables below are agent-run observations on one Windows 8-core host (`[Enviro
     - Run 10: `bcda966be049a6f76455e3304b3a6973d59b909a3be0e74a9a753ab1e69b69e6`
 - **Scope Limitation:** Timeouts and partial process failures are **outside the determinism guarantee**. If a scan times out or is aborted partway through, the set of partial matches emitted depends on OS process scheduling and thread completion order; repeated timed-out runs cannot be guaranteed byte-identical.
 - **Threading Options:**
-  - *Option 1 (Reviewer recommendation (not a decision)):* Allow default multi-threading for maximum scan throughput; rely on `:core` sorting for determinism.
+  - *Option 1 (Decided by developer, 2026-11-24):* Allow default multi-threading for maximum scan throughput; rely on `:core` sorting for determinism.
   - *Option 2:* Pass `-p 1` to force single-threaded execution.
 
 #### 9. Recording `yr` Version in Scan Reports
@@ -689,7 +689,7 @@ The tables below are agent-run observations on one Windows 8-core host (`[Enviro
 
 #### Interface Design Alternatives (Open Options, No Decision):
 
-##### Alternative A: Batch Scan Returning Run-Level Outcome with Lazy Entry Streaming (Reviewer recommendation (not a decision))
+##### Alternative A: Batch Scan Returning Run-Level Outcome with Lazy Entry Streaming (Decided by developer, 2026-11-24)
 `scan` consumes a lazy sequence of entry sources (`Sequence<YaraEntrySource>`), extracting each entry directly to a private temporary file on disk without buffering all uncompressed archive entries in JVM heap memory simultaneously. Runner executes `yr scan --output-format ndjson`. Returns a sealed run-level outcome (`YaraRunResult`) that carries both scan matches and an unscanned entries list (for entries affected by file locks, AV quarantine, or write errors). Public core types remain Android-neutral with no process exit codes:
 
 ```kotlin
@@ -829,7 +829,7 @@ data class YaraEngineStatus(
 *(Note: `getDisabledRules()` has been removed from all interface sketches. As noted in Section 2, claims that YARA-X `ScanError::Timeout` is a unit variant without fields are unverified: not re-checked by the developer, and neither YARA-X nor `yr scan` provides per-rule timeout attribution).*
 
 #### Bad YARA Rule Handling:
-- **Reviewer Recommendation (not a decision): Scanner Returns `RulesRejected`:**
+- **Decided by developer, 2026-11-22 (Q4): Scanner Returns `RulesRejected`:**
   - When the scanner encounters a syntactically invalid or rejected YARA rule, `YaraScanner` returns `YaraRunResult.RulesRejected(message, file, line)`.
   - The CLI mapping for this outcome: exit code 1 naming rule file and line, matching ADR 0016 for invalid YAML rules; yr check in CI is the guard (Decided by developer, 2026-11-22; see Section 7 Question 4).
   - *CI Guard:* Running `yr check` in CI is the intended pre-release verification guard preventing broken rules from entering release bundles.
@@ -855,7 +855,7 @@ data class YaraEngineStatus(
     2. Matches completed prior to the abort are printed to stdout as valid JSON.
     3. Diagnostic attribution on stderr provides only a lower bound of in-flight entries and may emit 0 path-form lines under default threads. (For the complete multi-series dataset and exact diagnostic counts across worker configurations, see the canonical table in Section 3.1.7).
     4. The process terminates with exit code `0` (clean cutoff) OR exit code `1` (worker thread `SendError` unwrap panic when concurrent matches are sent after abort).
-  - **Reviewer Recommendation (not a decision): Interrupted Entry Attribution:**
+  - **Decided by developer, 2026-11-24: Interrupted Entry Attribution:**
     - Parse stderr for `error: scanning "<path>": timeout`. Map `<path>` back to archive entry names into `namedEntries: List<String>`.
     - Attribution rules:
       - Set `location = "<interruptedEntryName>"` ONLY IF exactly one entry was named on stderr AND single-threaded execution was explicitly requested (`requestedThreads == 1` / `-p 1`) (**Observed (yr 1.23.0, 2026-11-13)**).
@@ -1141,6 +1141,12 @@ The following items remain unverified engineering proposals or platform limits p
 - **16 KB Page Alignment Scope:** Per official Android Developer Documentation ([Support 16 KB page sizes](https://developer.android.com/guide/practices/page-sizes)): *"Beginning with Android 15, Android supports devices that are configured to use a page size of 16 KB."* Native libraries in apps targeting Android 15 (API 35) or running on 16 KB devices must have ELF segments aligned to 16 KB. NDK r28 and higher compiles with 16 KB alignment by default. NDK r27 can compile with 16 KB alignment using `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384`. NDK r26 and earlier default to 4 KB alignment.
 - **Panic Containment Boundary:** Per official Rust Documentation ([`std::panic::catch_unwind`](https://doc.rust-lang.org/std/panic/fn.catch_unwind.html)): *"It is currently undefined behavior to unwind from Rust code into foreign code"*. `catch_unwind` only catches unwinding panics. The panic strategy is configured in `Cargo.toml` under `[profile.release]` via `panic = "unwind"` (the default). If `panic = "abort"` is set, or if fatal process faults (stack overflow, segmentation faults, out-of-memory aborts) occur, `catch_unwind` does not catch them and the host process terminates immediately.
 - **DEX Module Incompatibility:** Per official YARA-X Documentation ([DEX module documentation](https://github.com/VirusTotal/yara-x/blob/main/site/content/docs/modules/dex.md)): *"This module has been designed from scratch and is not compatible with the original YARA dex module."* Legacy third-party community rules cannot be imported without syntax rewriting.
+
+#### Implementation notes (Step 2c-1)
+- **Deviations from decided ADR 0017 items:** None.
+- **Single-pass `YrMatchDecoder` in NDJSON parser (Reviewer recommendation (not a decision) pending developer approval):** `YrNdjsonParser` JSON-decodes `strings[*].match` and calls `YrMatchDecoder.decodeText` once so `RawPatternMatch.match` holds decoded UTF-8 text; `YaraFindingMapper` uses `m.match` directly without a second `YrMatchDecoder` decode pass (avoiding double-decoding of literal `\xHH` text).
+- **JVM `waitFor` grace period heuristic (Reviewer recommendation (not a decision) pending developer approval):** `grace = max(2, 1 + ceil(largestPieceBytes / 50 MiB))` seconds (`GRACE_BYTES_PER_SECOND = 50 MiB`, `MIN_GRACE_SECONDS = 2`, unverified heuristic). When `timeoutSeconds == null`, `-a` is omitted and no JVM-side timeout kill is applied (`waitFor()` waits for completion).
+- **Timeout vs `Failed` semantics without `-a` (Reviewer recommendation (not a decision) pending developer approval):** `YaraRunResult.Timeout.elapsedSeconds` holds the configured `timeoutSeconds` limit. `Timeout` is returned only when `timeoutSeconds != null` and stderr timeout signals, JVM-side kill after grace, or missing sentinels (excluding `UnscannedEntry` pieces) occur; when `timeoutSeconds == null` and the run is incomplete or stderr contains timeout signals, `YaraRunResult.Failed` is returned with the unfinished piece count in `detail`.
 
 
 
