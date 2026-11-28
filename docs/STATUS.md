@@ -27,8 +27,8 @@ This is a living status document tracking the current progress of `Separ`. It is
   - Exit 0: `yr` absent from PATH without `--yr` (`yara-unavailable` finding emitted).
 - Added decoupled Gradle source set and task `yaraIntegrationTest` (`cli/build.gradle.kts`, `cli/src/yaraIntegrationTest/kotlin/io/github/arshxm/separ/cli/YrIntegrationTest.kt`) skipping with `Assumptions.assumeTrue` if `yr` is absent or not `yara-x-cli 1.23.0` and using synthetic DEX-like fixtures only; live `yaraIntegrationTest` caught missing `-m` on `yr scan`, so `-m` was added in `YrProcessScanner.buildScanCommand` to emit rule metadata.
 - Closed the two untested malformed-NDJSON branches in `YrProcessScannerTest` (Task 0).
-- Automated test suite: **180 tests passing across 19 test suites with 0 failures, 0 errors, and 0 skipped.**
-  - `SeparCliTest`: 14 tests
+- Automated test suite: **181 tests passing across 19 test suites with 0 failures, 0 errors, and 0 skipped.**
+  - `SeparCliTest`: 15 tests
   - `ResilientZipExtractorTest`: 10 tests
   - `ArscLibBehaviorTest`: 5 tests
   - `ManifestParserTest`: 9 tests
@@ -247,10 +247,11 @@ This is a living status document tracking the current progress of `Separ`. It is
    - [ ] `vuln-low-target-sdk`: Needs verified reference mapping for legacy targetSdk platform risks (currently empty `references: []`).
 3. **Known-Good-Certificate Comparison Rule:** Deferred to a later milestone (requires external certificate trust store / hash data file).
 4. **Default Compression Ratio:** 100:1 non-fatal tag, recalibrate in M2.
-5. **YARA Engine:** Decided: YARA-X reached through a Rust bridge; Android bridge built at M4/M6; implementation details and spike plan pending ADR 0017 approval. Six ADR 0017 recommendations decided by developer (2026-11-24): sentinel rule, timeout evidence wording, exit-1 precedence, text rules for CLI, batch invocation per APK with private temp dir/cleanup, -s=N preview capping in :core.
+5. **YARA Engine:** Decided: YARA-X reached through a Rust bridge; Android bridge built at M4/M6; implementation details and spike plan pending ADR 0017 approval. Six ADR 0017 recommendations decided by developer (2026-11-24): sentinel rule, timeout evidence wording, exit-1 precedence, text rules for CLI, batch invocation per APK with private temp dir/cleanup, -s=N preview capping in :core. Step 2c-1/2c-2 items (decode-once in parser, JVM waitFor grace period heuristic, Timeout vs Failed semantics without `-a`, R1–R4, `-m` command fix, and CLI stdout sanitization) decided by developer (2026-11-28).
 6. **Activity Log (M7):** Baseline methodology and sampling intervals.
 7. **SignerConfig Builder Deprecations (TODO):** Address `ApkSigner.SignerConfig.Builder` deprecation warnings in `ApkSigBehaviorTest` and `SignatureInspectorTest`.
 8. **App Module Package (TODO):** `app/` still uses the template package `com.not.separ` and contains `ExampleUnitTest.kt`; must migrate to `io.github.arshxm.separ` before M4.
+9. **YARA Title/Location Sanitization in `:core` (Open item, not a decision):** YaraFindingMapper forwards rule title and location without sanitization in :core (ADR 0015 sanitizes locations for archive findings). The CLI wrapper covers stdout, but the Android UI (M4) will not go through it. Decide before M4 whether to sanitize in :core.
 
 ---
 
@@ -269,6 +270,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `./gradlew test` to verify all 180 existing tests pass cleanly.
+2. Run `./gradlew test` to verify all 181 existing tests pass cleanly.
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
 4. M2 in progress; await developer review before starting Step 2d.

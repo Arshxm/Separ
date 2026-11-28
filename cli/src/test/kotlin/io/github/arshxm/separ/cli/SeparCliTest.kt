@@ -165,8 +165,7 @@ class SeparCliTest {
         assertTrue(textRun1.stdoutBytes.contentEquals(textRun2.stdoutBytes), "Two consecutive text runs must produce byte-identical output")
     }
 
-    @Test
-    fun `test hostile package name component name and entry name never reach stdout unescaped`(@TempDir tempDir: Path) {
+    private fun createHostileApk(apkFile: File): File {
         val hostileDoc = ResXmlDocument()
         val manifest = hostileDoc.newElement("manifest")
         // Hostile package name with ANSI CSI sequence and RLO
@@ -181,15 +180,20 @@ class SeparCliTest {
         hostileDoc.refreshFull()
         val axml = hostileDoc.bytes
 
-        val apkFile = tempDir.resolve("hostile_test.apk").toFile()
         // Hostile entry name
-        createStandardZip(
+        return createStandardZip(
             apkFile,
             listOf(
                 "AndroidManifest.xml" to axml,
-                "hostile\u001B[32m\u0000\u202Efile.txt" to "payload".toByteArray()
+                "hostile\u001B[32m\u0000\u202Efile.txt" to "payload".toByteArray(),
+                "classes.dex" to "dex payload".toByteArray()
             )
         )
+    }
+
+    @Test
+    fun `test hostile package name component name and entry name never reach stdout unescaped`(@TempDir tempDir: Path) {
+        val apkFile = createHostileApk(tempDir.resolve("hostile_test.apk").toFile())
 
         // Test in text mode
         val textResult = runCli(apkFile.absolutePath, "--format", "text")
@@ -209,6 +213,67 @@ class SeparCliTest {
         assertFalse(dumpResult.stdout.contains("\u202E"), "Raw RLO must never reach --dump-manifest stdout")
         assertTrue(dumpResult.stdout.contains("\\u001b"), "Escaped ESC must be visible in --dump-manifest")
         assertTrue(dumpResult.stdout.contains("\\u202e"), "Escaped RLO must be visible in --dump-manifest")
+    }
+
+    @Test
+    fun `test CLI JSON output with hostile characters is sanitized and still parses as JSON`(@TempDir tempDir: Path) {
+        val apkFile = createHostileApk(tempDir.resolve("hostile_json_test.apk").toFile())
+        val yaraRulesDir = tempDir.resolve("yara_rules").toFile().apply { mkdirs() }
+
+        // Plain YAML/manifest scan on the hostile APK
+        val plainJsonResult = runCli(apkFile.absolutePath, "--format", "json")
+        assertEquals(0, plainJsonResult.exitCode, "stderr=${plainJsonResult.stderr}")
+        assertFalse(plainJsonResult.stdout.contains("\u202E"), "Raw RLO must never reach JSON stdout")
+        assertFalse(plainJsonResult.stdout.contains("\u001B"), "Raw ESC byte must never reach JSON stdout")
+        val plainReport = SeparJson.compact.decodeFromString<ScanReport>(plainJsonResult.stdout.trim())
+        val exportedFinding = plainReport.findings.firstOrNull { it.id == "vuln-exported-component-no-permission" }
+        assertNotNull(exportedFinding, "Expected vuln-exported-component-no-permission finding")
+        assertTrue(exportedFinding!!.evidence.contains("\\u202e"), "Finding evidence must preserve escaped RLO")
+        assertTrue(exportedFinding.evidence.contains("\\u001b"), "Finding evidence must preserve escaped ESC")
+
+        // Also test a YARA finding whose title/location carry raw U+202E and ESC to CLI JSON stdout sanitization
+        val yaraJsonResult = runCliWithYaraFactory(
+            {
+                object : YaraScanner {
+                    override fun scan(entries: Sequence<YaraEntrySource>): YaraRunResult {
+                        entries.toList()
+                        return YaraRunResult.Completed(
+                            matches = listOf(
+                                RawYaraMatch(
+                                    ruleId = "Hostile_Json_Probe",
+                                    entryName = "assets/evil\u202E\u001B.bin",
+                                    tags = emptyList(),
+                                    meta = listOf(
+                                        YaraMetaEntry("title", YaraMetaValue.StringValue("Hostile \u202E\u001B hit")),
+                                        YaraMetaEntry("explanation", YaraMetaValue.StringValue("Synthetic marker. This is a reason to look, not a conclusion.")),
+                                        YaraMetaEntry("severity", YaraMetaValue.StringValue("suspicious")),
+                                        YaraMetaEntry("confidence", YaraMetaValue.StringValue("high"))
+                                    ),
+                                    strings = listOf(RawPatternMatch("\$h", 0L, "probe\u202E\u001B"))
+                                )
+                            )
+                        )
+                    }
+                }
+            },
+            apkFile.absolutePath,
+            "--yara-rules",
+            yaraRulesDir.absolutePath,
+            "--format",
+            "json"
+        )
+        assertEquals(0, yaraJsonResult.exitCode, "stderr=${yaraJsonResult.stderr}")
+        assertFalse(yaraJsonResult.stdout.contains("\u202E"), "Raw RLO must be escaped in JSON stdout")
+        assertFalse(yaraJsonResult.stdout.contains("\u001B"), "Raw ESC byte must be escaped in JSON stdout")
+        val yaraReport = SeparJson.compact.decodeFromString<ScanReport>(yaraJsonResult.stdout.trim())
+        val yaraFinding = yaraReport.findings.firstOrNull { it.id == "Hostile_Json_Probe" }
+        assertNotNull(yaraFinding, "Expected Hostile_Json_Probe finding in decoded ScanReport")
+        assertEquals("assets/evil\u202E\u001B.bin", yaraFinding!!.location)
+        assertEquals("Hostile \u202E\u001B hit", yaraFinding.title)
+        assertTrue(yaraFinding.evidence.contains("\\u202e"), "YARA finding evidence must contain escaped RLO")
+        assertTrue(yaraFinding.evidence.contains("\\u001b"), "YARA finding evidence must contain escaped ESC")
+        assertFalse(yaraFinding.evidence.contains("\u202E"), "YARA finding evidence must not contain raw RLO")
+        assertFalse(yaraFinding.evidence.contains("\u001B"), "YARA finding evidence must not contain raw ESC")
     }
 
     @Test
