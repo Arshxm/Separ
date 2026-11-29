@@ -7,12 +7,18 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Step 2c-2: Pipeline YARA Stage, CLI Wiring (`--yara-rules`, `--yr`), & `yaraIntegrationTest` Task (Done)**
-- **Next Step:** **Step 2d: Rust `cdylib` spike (host-first build & physical arm64 measurement)**
+- **Current Step:** **Step 2d-1: Rust spike isolation scaffolding (Done)**
+- **Next Step:** **Step 2d-2: host build and arm64 measurement (blocked on developer toolchain install and device)**
 
 ---
 
 ## What Is Done
+
+### Step 2d-1: Rust Spike Isolation Scaffolding
+- Added standalone `spike/` workspace excluded from Gradle (`settings.gradle.kts` still includes `:core` and `:cli` only): `spike/README.md` (ADR 0017 section 6.1 checklist and unverified threshold disclaimer), `spike/Cargo.toml` (`separ_yara_spike` `cdylib` crate with zero dependencies and `crates.io` TODO comment), and `spike/src/lib.rs` minimal stub.
+- Updated `.gitignore` additively with `spike/target/` and `*.dll` (`**/build/` and `*.so` already ignored).
+- Extended `checkForbiddenFiles` (`build.gradle.kts`) to block tracked `.dll` files, `spike/target/`, and committed APK/DEX/`.so`/`.dll` binaries under `spike/`.
+- Automated test suite unchanged: **181 tests passing across 19 test suites with 0 failures, 0 errors, and 0 skipped.**
 
 ### Step 2c-2: Pipeline YARA Stage, CLI Wiring, & `yaraIntegrationTest` Task
 - Extended `ScanReport` (`core/model/ScanReport.kt`) with a single `@Transient val yaraOutcome: YaraRunResult? = null` field, leaving the ADR 0016 JSON contract completely unchanged.

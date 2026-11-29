@@ -1,0 +1,13 @@
+[package]
+name = "separ_yara_spike"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "separ_yara_spike"
+crate-type = ["cdylib"]
+
+[dependencies]
+# TODO: Verify the exact yara-x crate version on crates.io before Step 2d-2
+# (minimum matching the CLI: 1.23.0). Do not pin a version from memory.

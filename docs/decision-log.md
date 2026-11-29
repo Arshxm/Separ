@@ -1159,5 +1159,10 @@ The following items remain unverified engineering proposals or platform limits p
 - CLI stdout sanitization (Decided by developer, 2026-11-28): the CLI wraps JSON, text and help output in EvidenceSanitizer. Valid JSON output is unchanged because the sanitizer only escapes control and bidi characters; SeparCliTest verifies that no raw ESC or bidi characters reach JSON stdout and that the output still parses as JSON with YARA title and location decoded back to the input strings and evidence holding escaped \u202e and \u001b without raw characters.
 - **Known gap (open item, not a decision):** YaraFindingMapper forwards rule title and location without sanitization in :core (ADR 0015 sanitizes locations for archive findings). The CLI wrapper covers stdout, but the Android UI (M4) will not go through it. Decide before M4 whether to sanitize in :core.
 
+#### Implementation notes (Step 2d-1)
+- **Crate name and stub symbol (Reviewer recommendation (not a decision)):** Created `spike/Cargo.toml` for crate `separ_yara_spike` (`edition = "2021"`, `crate-type = ["cdylib"]`, empty `[dependencies]` with a TODO to verify exact `yara-x` version on `crates.io`, minimum matching the CLI `1.23.0`) and minimal `spike/src/lib.rs` exporting `separ_yara_spike_stub() -> u32`.
+- **`.gitignore` non-duplication (Reviewer recommendation (not a decision)):** Added `spike/target/` and `*.dll` to `.gitignore`; did not duplicate `spike/**/build/` (already covered by `**/build/`) or `*.so` (already ignored).
+- **`checkForbiddenFiles` extension in root `build.gradle.kts` (Reviewer recommendation (not a decision)):** Added `"dll"` to `forbiddenExtensions`, blocked tracked `spike/target/`, added explicit `spike/` reporting and binary violation messages for tracked `apk`/`dex`/`so`/`dll`, while keeping the check scoped to `git ls-files` so local `.gitignore`d measurement outputs in Step 2d-2 do not block builds unless staged/committed.
+
 
 

@@ -1,0 +1,30 @@
+# Separ YARA-X Rust `cdylib` Spike
+
+Standalone Rust prototype workspace for evaluating an on-device YARA-X native bridge (`cdylib`) per [ADR 0017 Section 6](../docs/decision-log.md#6-spike-plan-for-the-next-step).
+
+## Purpose
+
+Step 2d evaluates whether wrapping `yara-x` in a small Rust `cdylib` library meets Separ's mobile constraints:
+1. Build and exercise the `cdylib` on the Windows host first.
+2. Cross-compile for `arm64-v8a` and measure binary size, cold-start load/deserialization time, steady-state DEX scan throughput, process PSS/RSS memory, and cross-architecture `.yarc` bundle compatibility on a physical 64-bit ARM Android device.
+
+## Toolchain Prerequisites (Developer-Installed)
+
+The developer installs all toolchain components locally before Step 2d-2; coding agents never run installers. See ADR 0017 Section 6.1:
+
+- [ ] `rustup` with toolchain `stable-x86_64-pc-windows-msvc`
+- [ ] Microsoft Visual C++ Build Tools (MSVC `link.exe`, Windows SDK)
+- [ ] Android NDK r28
+- [ ] `cargo-ndk` cargo extension
+- [ ] Rust Android targets (`aarch64-linux-android`, `x86_64-linux-android`)
+- [ ] Physical 64-bit ARM Android test device
+
+## Gradle & Repository Isolation
+
+- `spike/` is **excluded from Gradle** (`settings.gradle.kts` includes only `:core` and `:cli`), so `./gradlew test` and `./gradlew build` ignore this directory completely.
+- Build outputs (`spike/target/`, `**/build/`, `*.dll`, `*.so`) are excluded via `.gitignore`.
+- `./gradlew checkForbiddenFiles` verifies that zero APK, DEX, or native `.so`/`.dll` binaries (and no `spike/target/` artifacts) are tracked in git.
+
+## Measurement Disclaimer
+
+All size, latency, footprint, and memory thresholds referenced in ADR 0017 Section 6 are **unverified proposals until measured** on physical arm64 hardware in Step 2d-2.

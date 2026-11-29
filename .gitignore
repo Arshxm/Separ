@@ -58,3 +58,7 @@ PRIVATE-NOTES.md
 *.apks
 *.xapk
 *.idsig
+
+# Rust spike build output and Windows native libraries (**/build/ and *.so are already covered above)
+spike/target/
+*.dll

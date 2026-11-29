@@ -22,20 +22,29 @@ tasks.register("checkForbiddenFiles") {
             return@doLast
         }
         val forbiddenExtensions = setOf(
-            "apk", "aab", "dex", "so", "odex", "vdex", "oat", "art",
+            "apk", "aab", "dex", "so", "dll", "odex", "vdex", "oat", "art",
             "jks", "keystore", "p12", "pem", "key", "der"
         )
+        val spikeForbiddenExtensions = setOf("apk", "dex", "so", "dll")
         val violations = mutableListOf<String>()
+        var spikeFileCount = 0
         for (file in trackedFiles) {
             val normalized = file.replace('\\', '/')
+            val inSpike = normalized == "spike" || normalized.startsWith("spike/")
+            if (inSpike) {
+                spikeFileCount++
+            }
             if (normalized.startsWith("build/") || normalized.contains("/build/") ||
+                normalized.startsWith("spike/target/") || normalized == "spike/target" ||
                 normalized.startsWith(".gradle/") || normalized.contains("/.gradle/") ||
                 normalized.startsWith(".kotlin/") || normalized.contains("/.kotlin/") ||
                 normalized.startsWith(".idea/") || normalized.contains("/.idea/")) {
                 violations.add("Forbidden build or IDE directory: $file")
             }
             val ext = file.substringAfterLast('.', "").lowercase()
-            if (ext in forbiddenExtensions) {
+            if (inSpike && ext in spikeForbiddenExtensions) {
+                violations.add("Forbidden binary in spike/ (.$ext): $file")
+            } else if (ext in forbiddenExtensions) {
                 violations.add("Forbidden extension .$ext: $file")
             } else if (ext == "jar" && file != "gradle/wrapper/gradle-wrapper.jar") {
                 violations.add("Forbidden jar file (only gradle-wrapper.jar allowed): $file")
@@ -46,7 +55,7 @@ tasks.register("checkForbiddenFiles") {
         if (violations.isNotEmpty()) {
             throw GradleException("Found forbidden tracked files in git repository:\n" + violations.joinToString("\n"))
         }
-        println("checkForbiddenFiles: No forbidden tracked files found (${trackedFiles.size} files checked).")
+        println("checkForbiddenFiles: No forbidden tracked files found (${trackedFiles.size} files checked, $spikeFileCount in spike/).")
     }
 }
 
