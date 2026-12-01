@@ -8,15 +8,19 @@ Step 2d evaluates whether wrapping `yara-x` in a small Rust `cdylib` library mee
 1. Build and exercise the `cdylib` on the Windows host first.
 2. Cross-compile for `arm64-v8a` and measure binary size, cold-start load/deserialization time, steady-state DEX scan throughput, process PSS/RSS memory, and cross-architecture `.yarc` bundle compatibility on a physical 64-bit ARM Android device.
 
+## Status
+
+2d-2a done; 2d-2b (arm64 measurements and cross-architecture check) blocked on a physical arm64 device.
+
 ## Toolchain Prerequisites (Developer-Installed)
 
 The developer installs all toolchain components locally before Step 2d-2; coding agents never run installers. See ADR 0017 Section 6.1:
 
-- [ ] `rustup` with toolchain `stable-x86_64-pc-windows-msvc`
-- [ ] Microsoft Visual C++ Build Tools (MSVC `link.exe`, Windows SDK)
-- [ ] Android NDK r28
-- [ ] `cargo-ndk` cargo extension
-- [ ] Rust Android targets (`aarch64-linux-android`, `x86_64-linux-android`)
+- [x] `rustup` with toolchain `stable-x86_64-pc-windows-msvc`
+- [x] Microsoft Visual C++ Build Tools (MSVC `link.exe`, Windows SDK)
+- [x] Android NDK r28
+- [x] `cargo-ndk` cargo extension
+- [x] Rust Android targets (`aarch64-linux-android`, `x86_64-linux-android`)
 - [ ] Physical 64-bit ARM Android test device
 
 ## Gradle & Repository Isolation

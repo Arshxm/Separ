@@ -7,12 +7,18 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Step 2d-1: Rust spike isolation scaffolding (Done)**
-- **Next Step:** **Step 2d-2: host build and arm64 measurement (blocked on developer toolchain install and device)**
+- **Current Step:** **Step 2d-2a: host build and x86_64 emulator smoke test (Done)**
+- **Next Step:** **Step 2d-2b: arm64 measurements (blocked on physical arm64 device)**
 
 ---
 
 ## What Is Done
+
+### Step 2d-2a: Host Build & x86_64 Emulator Smoke Test
+- Pinned `yara-x = "=1.25.0"` (default features; `Cargo.lock` added under `spike/`) in `spike/Cargo.toml` with `crate-type = ["cdylib", "rlib"]` and release profile (`lto = true`, `codegen-units = 1`, `strip = true`, `panic = "unwind"`).
+- Implemented minimal C ABI surface in `spike/src/lib.rs` (`separ_yara_compile`, `separ_yara_scan`, `separ_yara_free`, `separ_yara_deliberate_panic` guarded by `std::panic::catch_unwind`) and functional smoke binary `spike/src/bin/smoke.rs`.
+- Observed on Windows host (`separ_yara_spike.dll` `22,370,304` bytes; `cargo test` 4/4 passed; `smoke.exe` exit `0`), `x86_64` emulator (`emulator-5554` smoke run exit `0` over `x86_64` Android `libc`; does not test JNI or arm64), and cross-compiled `.so` outputs (`arm64-v8a` `17,602,656` bytes, `x86_64` `21,855,312` bytes, both `LOAD Align 0x4000` via NDK r28 `llvm-readelf.exe`).
+- Automated Gradle test suite unchanged: **181 tests passing across 19 test suites with 0 failures, 0 errors, and 0 skipped.**
 
 ### Step 2d-1: Rust Spike Isolation Scaffolding
 - Added standalone `spike/` workspace excluded from Gradle (`settings.gradle.kts` still includes `:core` and `:cli` only): `spike/README.md` (ADR 0017 section 6.1 checklist and unverified threshold disclaimer), `spike/Cargo.toml` (`separ_yara_spike` `cdylib` crate with zero dependencies and `crates.io` TODO comment), and `spike/src/lib.rs` minimal stub.
