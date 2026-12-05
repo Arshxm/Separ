@@ -7,12 +7,18 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Step 2d-2a: host build and x86_64 emulator smoke test (Done)**
+- **Current Step:** **Step 2d-2c: footprint variants and 148-rule bundle (Done)**
 - **Next Step:** **Step 2d-2b: arm64 measurements (blocked on physical arm64 device)**
 
 ---
 
 ## What Is Done
+
+### Step 2d-2c: Footprint Variants & 148-Rule Synthetic Bundle
+- Added feature plumbing in `spike/Cargo.toml` (`modules-all` default matching 2d-2a defaults; `modules-dex-elf` enabling `dex-module` + `elf-module` while preserving non-module defaults `constant-folding`, `exact-atoms`, `fast-regexp`, `generate-proto-code`).
+- Measured Android `.so` footprint variants (`Observed (agent-run, Windows host / x86_64 emulator, 2026-12-04)`, all `LOAD Align 0x4000`): Variant A (`modules-all`, default opt) `17,602,768` B (`arm64-v8a`, deflate `6,626,867` B) / `21,855,312` B (`x86_64`, deflate `7,631,863` B); Variant B (`modules-dex-elf`, default opt) `12,588,736` B (`arm64-v8a`, deflate `4,953,623` B) / `16,781,608` B (`x86_64`, deflate `5,919,065` B); Variant C (`modules-dex-elf`, `CARGO_PROFILE_RELEASE_OPT_LEVEL=z`) `10,361,256` B (`arm64-v8a`, deflate `4,359,554` B) / `13,521,944` B (`x86_64`, deflate `4,680,728` B).
+- Added deterministic 148-rule synthetic generator (`generate_synthetic_rules_148` in `spike/src/lib.rs`) and `spike/src/bin/bundle.rs` (`modules-dex-elf`); compiled and serialized `102,542`-byte bundle on host (`18.079 ms`), then ran `bundle load` x10 on host (`10.607`–`11.463 ms`, median `10.845 ms`) and on `emulator-5554` (`x86_64`, first `119.747 ms`, min `20.041 ms`, median `20.613 ms`, max `119.747 ms`, all `PASS`, exit `0`; proves `x86_64` `libc` deserialization/scan only, not arm64/JNI).
+- Automated Gradle test suite unchanged: **181 tests passing across 19 test suites with 0 failures, 0 errors, and 0 skipped.**
 
 ### Step 2d-2a: Host Build & x86_64 Emulator Smoke Test
 - Pinned `yara-x = "=1.25.0"` (default features; `Cargo.lock` added under `spike/`) in `spike/Cargo.toml` with `crate-type = ["cdylib", "rlib"]` and release profile (`lto = true`, `codegen-units = 1`, `strip = true`, `panic = "unwind"`).

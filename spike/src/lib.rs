@@ -28,6 +28,79 @@ pub fn synthetic_clean_buffer() -> Vec<u8> {
     b"synthetic\0clean\0buffer\0without\0target\0marker".to_vec()
 }
 
+/// Generates 148 deterministic synthetic YARA rules (`synth_000`..`synth_147`)
+/// exercising the `dex` module import, varying literal lengths (8..64), `any of them`,
+/// `filesize < 50MB`, and `uint32(0) == 0x0A786564` conditions.
+pub fn generate_synthetic_rules_148() -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
+    const PREFIX: &str = "SYNTH_";
+
+    let mut state: u64 = 0x5E9A_2D2C_0000_0001;
+    let mut next_u32 = || -> u32 {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (state >> 32) as u32
+    };
+
+    let mut next_literal = || -> String {
+        let target_len = 8 + (next_u32() as usize % 57); // 8..=64
+        let mut s = String::with_capacity(target_len);
+        s.push_str(PREFIX);
+        while s.len() < target_len {
+            let idx = (next_u32() as usize) % ALPHABET.len();
+            s.push(ALPHABET[idx] as char);
+        }
+        s
+    };
+
+    let mut out = String::with_capacity(16 * 1024);
+    out.push_str("import \"dex\"\n\n");
+
+    for i in 0..148usize {
+        let ordinal = i + 1;
+        out.push_str(&format!("rule synth_{i:03} {{\n  strings:\n"));
+
+        if i == 0 {
+            out.push_str("    $a = \"Ldalvik/system/DexClassLoader;\" ascii\n");
+            out.push_str("  condition:\n    $a\n}\n\n");
+            continue;
+        }
+
+        if i == 1 {
+            let a = next_literal();
+            out.push_str(&format!("    $a = \"{a}\" ascii\n"));
+            out.push_str("  condition:\n    dex.is_dex or $a\n}\n\n");
+            continue;
+        }
+
+        let has_two = ordinal % 3 == 0;
+        let has_filesize = ordinal % 5 == 0;
+        let has_dex_magic = ordinal % 10 == 0;
+
+        let a = next_literal();
+        out.push_str(&format!("    $a = \"{a}\" ascii\n"));
+        if has_two {
+            let b = next_literal();
+            out.push_str(&format!("    $b = \"{b}\" ascii\n"));
+        }
+
+        let base_match = match (has_dex_magic, has_two) {
+            (true, true) => "uint32(0) == 0x0A786564 and any of them",
+            (true, false) => "uint32(0) == 0x0A786564 and $a",
+            (false, true) => "any of them",
+            (false, false) => "$a",
+        };
+
+        out.push_str("  condition:\n    ");
+        if has_filesize {
+            out.push_str("filesize < 50MB and ");
+        }
+        out.push_str(base_match);
+        out.push_str("\n}\n\n");
+    }
+
+    out
+}
+
 pub struct SeparRulesHandle {
     rules: yara_x::Rules,
 }

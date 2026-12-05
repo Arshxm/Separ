@@ -9,7 +9,12 @@ name = "separ_yara_spike"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-yara-x = "=1.25.0"
+yara-x = { version = "=1.25.0", default-features = false, features = ["constant-folding", "exact-atoms", "fast-regexp", "generate-proto-code"] }
+
+[features]
+default = ["modules-all"]
+modules-all = ["yara-x/default-modules"]
+modules-dex-elf = ["yara-x/dex-module", "yara-x/elf-module"]
 
 [profile.release]
 lto = true

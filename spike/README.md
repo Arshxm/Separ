@@ -10,7 +10,11 @@ Step 2d evaluates whether wrapping `yara-x` in a small Rust `cdylib` library mee
 
 ## Status
 
-2d-2a done; 2d-2b (arm64 measurements and cross-architecture check) blocked on a physical arm64 device.
+2d-2a and 2d-2c done; 2d-2b (arm64 measurements and cross-architecture check) blocked on a physical arm64 device.
+
+## Crate Features
+
+`spike/Cargo.toml` pins `yara-x = "=1.25.0"` with `default-features = false` plus the four non-module defaults (`constant-folding`, `exact-atoms`, `fast-regexp`, `generate-proto-code`), exposing two feature flags: `modules-all` (the default, enabling `yara-x/default-modules` to match the Step 2d-2a baseline) and `modules-dex-elf` (enabling only `yara-x/dex-module` and `yara-x/elf-module` via `--no-default-features --features modules-dex-elf`).
 
 ## Toolchain Prerequisites (Developer-Installed)
 

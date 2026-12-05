@@ -1175,5 +1175,23 @@ The following items remain unverified engineering proposals or platform limits p
   - Cross-compiled `arm64-v8a` stripped `.so` (`target/aarch64-linux-android/release/libsepar_yara_spike.so`): `17,602,656` bytes; NDK `28.1.13356709` `llvm-readelf.exe -lW` shows all 4 `LOAD` segments have `Align 0x4000` (16 KB aligned).
   - Cross-compiled `x86_64` stripped `.so` (`target/x86_64-linux-android/release/libsepar_yara_spike.so`): `21,855,312` bytes; `llvm-readelf.exe -lW` shows all 4 `LOAD` segments have `Align 0x4000` (16 KB aligned).
 
+#### Implementation notes (Step 2d-2c)
+- **Feature flags and kept defaults (Reviewer recommendation (not a decision)):** Set `yara-x = { version = "=1.25.0", default-features = false, features = ["constant-folding", "exact-atoms", "fast-regexp", "generate-proto-code"] }` in `spike/Cargo.toml`, with `modules-all = ["yara-x/default-modules"]` (`default = ["modules-all"]`) and `modules-dex-elf = ["yara-x/dex-module", "yara-x/elf-module"]`, isolating module pruning from non-module compiler/engine defaults.
+- **Footprint variants tested (Reviewer recommendation (not a decision)):** Variant A (`modules-all`, default `opt-level`), Variant B (`modules-dex-elf`, default `opt-level`), and Variant C (`modules-dex-elf`, `CARGO_PROFILE_RELEASE_OPT_LEVEL=z` via one-shot env var).
+- **Synthetic 148-rule bundle and `bundle` binary (Reviewer recommendation (not a decision)):** Added `generate_synthetic_rules_148()` in `spike/src/lib.rs` (`synth_000`..`synth_147` using an LCG seed `0x5E9A_2D2C_0000_0001`, 8..64-char ASCII literals, `import "dex"` once at top with `dex.is_dex or $a` on `synth_001`, `synth_000` matching `"Ldalvik/system/DexClassLoader;"`, every 3rd two strings + `any of them`, every 5th `filesize < 50MB`, every 10th `uint32(0) == 0x0A786564`) and `spike/src/bin/bundle.rs` (`gen` / `load` using `yara_x::compile`, `Rules::serialize`, `Rules::deserialize` with default features—no `pulley` or `native-code-serialization`).
+- **Observed (agent-run, Windows host / x86_64 emulator, 2026-12-04; functional and artifact-size data only — does not satisfy ADR 0017 section 6.3 or 6.5, and does not evaluate section 6.6/6.7 as pass or fail):**
+  - Variant `.so` sizes (deflate entry size computed via `[System.IO.Compression.ZipArchive]` with `CompressionLevel.Optimal`; real APK compression may differ slightly; all `LOAD` segments `0x4000` aligned via NDK `28.1.13356709` `llvm-readelf.exe`):
+
+| Variant | Features / Opt | `arm64-v8a` Raw (bytes) | `arm64-v8a` Deflate (bytes) | `x86_64` Raw (bytes) | `x86_64` Deflate (bytes) | `LOAD` Align |
+|---|---|---|---|---|---|---|
+| A | `modules-all`, default opt | 17,602,768 | 6,626,867 | 21,855,312 | 7,631,863 | `0x4000` |
+| B | `modules-dex-elf`, default opt | 12,588,736 | 4,953,623 | 16,781,608 | 5,919,065 | `0x4000` |
+| C | `modules-dex-elf`, `opt-level="z"` | 10,361,256 | 4,359,554 | 13,521,944 | 4,680,728 | `0x4000` |
+
+  - Variant A `arm64-v8a` (`17,602,768` B) differs by `+112` bytes from Step 2d-2a (`17,602,656` B); `x86_64` (`21,855,312` B) equals Step 2d-2a.
+  - Size arithmetic only: Variant A `arm64-v8a` uncompressed (`17,602,768` B) is **above** `15,000,000` bytes and **above** `15,728,640` bytes; Variant B (`12,588,736` B) and Variant C (`10,361,256` B) are **below** `15,000,000` bytes and **below** `15,728,640` bytes. Every compressed deflate size across Variants A, B, and C (`4,359,554` B to `7,631,863` B) is **below** `10,000,000` bytes (noting section 6.6's 10 MB figure concerns total APK delta, not just the `.so`).
+  - The default-feature arm64-v8a .so exceeded 15 MB as measured in Step 2d-2a; whether this triggers ADR 0017 section 6.7 item 1 is for the developer to decide.
+  - 148-rule bundle (`modules-dex-elf`, `102,542` B in `$env:TEMP\separ-synthetic-148.yarc`): Windows host `bundle gen` compiled in `18.079 ms`; `bundle load` x10 all passed (`matching=1`, `clean=0`, first `10.920 ms`, min `10.607 ms`, median `10.845 ms`, max `11.463 ms`). On `emulator-5554` (`x86_64`), all 10 `bundle load` runs exited `0` and passed (`matching=1`, `clean=0`, first `119.747 ms`, min `20.041 ms`, median `20.613 ms`, max `119.747 ms`; proves host-serialized bundle deserializes and scans on Android `x86_64` `libc`, not `arm64`, JNI, or section 6.6).
+
 
 
