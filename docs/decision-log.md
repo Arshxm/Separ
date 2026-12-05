@@ -1193,5 +1193,38 @@ The following items remain unverified engineering proposals or platform limits p
   - The default-feature arm64-v8a .so exceeded 15 MB as measured in Step 2d-2a; whether this triggers ADR 0017 section 6.7 item 1 is for the developer to decide.
   - 148-rule bundle (`modules-dex-elf`, `102,542` B in `$env:TEMP\separ-synthetic-148.yarc`): Windows host `bundle gen` compiled in `18.079 ms`; `bundle load` x10 all passed (`matching=1`, `clean=0`, first `10.920 ms`, min `10.607 ms`, median `10.845 ms`, max `11.463 ms`). On `emulator-5554` (`x86_64`), all 10 `bundle load` runs exited `0` and passed (`matching=1`, `clean=0`, first `119.747 ms`, min `20.041 ms`, median `20.613 ms`, max `119.747 ms`; proves host-serialized bundle deserializes and scans on Android `x86_64` `libc`, not `arm64`, JNI, or section 6.6).
 
+#### Implementation notes (Step 2d-2b)
+- **Benchmark buffer and `/proc` memory sampler (Reviewer recommendation (not a decision)):** Added `synthetic_bench_buffer(mb)` (`mb * 1024 * 1024` bytes, `b"dex\n035\0"` header, `b"Ldalvik/system/DexClassLoader;"` in the middle, deterministic LCG pseudo-random fill; not a valid DEX and best case for literal scanning) and `mem_snapshot()` reading `/proc/self/status` (`VmRSS`, `VmHWM`) and `/proc/self/smaps_rollup` (`Pss`) in kB on Linux/Android targets (`None` elsewhere) in `spike/src/lib.rs`, plus `bench <bundle_path> <buffer_mb> <warmup> <runs> [hold_secs]` in `spike/src/bin/bundle.rs`.
+- **Cross-architecture binary variants built (Reviewer recommendation (not a decision)):** Built Variant B (`modules-dex-elf`, default `opt-level`) for `arm64-v8a` (`12,374,272` B) and Windows host (`18,063,360` B), and Variant C (`modules-dex-elf`, `CARGO_PROFILE_RELEASE_OPT_LEVEL=z`) for `arm64-v8a` (`7,858,400` B).
+- **Observed (agent-run, physical arm64 device SM-S721B, Android 17/API 37, 2026-12-05; single device, single session — no claim of general validity):**
+  - Device environment: `arm64-v8a`, `PAGE_SIZE = 4096`, `nproc = 10`; battery before runs (`status: 2`, `level: 73`, `temperature: 357`) and after runs (`status: 2`, `level: 74`, `temperature: 371`).
+  - Cross-architecture `.yarc` check (ADR 0017 section 6.5, `yara-x = "=1.25.0"`, `modules-dex-elf`, default non-module features, no `pulley`, no `native-code-serialization`):
+    - Host `bundle gen`: `102,542` bytes, `compile_ms = 17.900 ms`, SHA-256 `D2F4C904E71B6E24F5564D4F7C0CAE4CA7561F80E388D73049CAFCBADDC48C2F`.
+    - Variant B `arm64-v8a` `bundle load` on SM-S721B (10 runs): `14.671–28.061 ms` (`matching=1`, `clean=0`, exit `0` all 10 runs).
+    - Phone `bundle gen`: `102,542` bytes, `compile_ms = 38.147 ms`, SHA-256 `D2F4C904E71B6E24F5564D4F7C0CAE4CA7561F80E388D73049CAFCBADDC48C2F` (byte-identical to host-generated bundle).
+    - Host Variant B `bundle load` on phone-generated bundle (3 runs): `10.557`, `10.682`, `11.322 ms` (`matching=1`, `clean=0`, exit `0` all 3 runs).
+    - Variant C `arm64-v8a` `bundle load` on host-generated bundle (3 runs): `40.256`, `51.715`, `61.194 ms` (`matching=1`, `clean=0`, exit `0` all 3 runs).
+    - Proves bidirectional `.yarc` serialization compatibility between Windows `x86_64` and `arm64-v8a` and `opt-level` independence (`default` vs `"z"`) for `yara-x 1.25.0`; does not prove compatibility across differing `yara-x` versions or `rules-profiling` configurations.
+  - Latency and memory benchmarks (`bench <host-bundle> 10 10 30`, separate shell processes, 10 MiB buffer):
+
+| Variant / Run | `DESERIALIZE_MS` | `FIRST_SCAN_MS` | `DESER + FIRST` | `SCAN_MS` (min / med / max) | `after_start` (RSS / HWM / PSS kB) | `after_deser` (RSS / HWM / PSS kB) | `after_first` (RSS / HWM / PSS kB) | `after_bench` (RSS / HWM / PSS kB) |
+|---|---:|---:|---:|---|---|---|---|---|
+| B / Run 1 | 16.291 | 11.440 | 27.731 | 6.012 / 6.062 / 6.282 | 4080 / 4080 / 2041 | 11140 / 11140 / 9049 | 22864 / 22864 / 20793 | 22864 / 22864 / 20793 |
+| B / Run 2 | 25.388 | 13.037 | 38.425 | 6.025 / 6.052 / 6.261 | 3772 / 3772 / 2025 | 11404 / 11404 / 9353 | 23108 / 23108 / 21141 | 23108 / 23108 / 21141 |
+| B / Run 3 | 25.105 | 11.945 | 37.050 | 6.050 / 6.085 / 6.278 | 3808 / 3808 / 2029 | 11424 / 11436 / 9345 | 23156 / 23156 / 21133 | 23156 / 23156 / 21133 |
+| B / Hold=20 | 24.026 | 12.584 | 36.610 | 6.024 / 6.058 / 6.256 | 3812 / 3812 / 2030 | 11444 / 11452 / 9350 | 23148 / 23148 / 21138 | 23148 / 23148 / 21138 |
+| C / Run 1 | 25.781 | 9.290 | 35.071 | 7.749 / 7.999 / 8.565 | 3748 / 3748 / 2483 | 10336 / 10336 / 8247 | 21276 / 21276 / 19307 | 21276 / 21276 / 19307 |
+| C / Run 2 | 43.592 | 13.095 | 56.687 | 7.654 / 8.156 / 8.800 | 3828 / 3828 / 2630 | 10520 / 10520 / 8334 | 21296 / 21296 / 19378 | 21296 / 21296 / 19378 |
+| C / Run 3 | 50.039 | 13.884 | 63.923 | 7.711 / 8.196 / 10.902 | 3792 / 3792 / 2578 | 10424 / 10424 / 8302 | 21424 / 21424 / 19322 | 21424 / 21424 / 19322 |
+| C / Hold=20 | 33.632 | 9.787 | 43.419 | 7.936 / 8.483 / 9.875 | 3692 / 3692 / 2616 | 10420 / 10420 / 8336 | 21196 / 21196 / 19380 | 21196 / 21196 / 19380 |
+
+  - `adb shell dumpsys meminfo <pid>` during `hold=20`: Variant B returned `No process found for: 17937`; Variant C returned `TOTAL PSS: 19361` kB, `TOTAL RSS: 21548` kB (`Native Heap` `13144` kB, `Code` `80` kB PSS / `1296` kB RSS, `Private Other` `5948` kB).
+  - Size & metric arithmetic only (vs ADR 0017 section 6.6 unverified proposals):
+    - `(deserialize + first_scan)`: Variant B (`27.731`, `38.425`, `37.050 ms`) and Variant C (`35.071`, `56.687`, `63.923 ms`) are all **below** `500 ms`.
+    - Steady-state scan median (10 MiB): Variant B (`6.052–6.085 ms`) and Variant C (`7.999–8.196 ms`) are all **below** `100 ms`.
+    - `VmHWM` growth over `after_start`: Variant B (`18,784`, `19,336`, `19,348 kB`) and Variant C (`17,528`, `17,468`, `17,632 kB`) are all **below** `50 MB`.
+    - Peak `PSS`: Variant B (`21,141 kB`) and Variant C (`19,380 kB`) are all **below** `150 MB` and **below** `250 MB`.
+  - Scope limitation: All ADR 0017 section 6.6/6.7 figures remain unverified proposals; these numbers were gathered from standalone `adb shell` processes, not inside an Android app process, and do not cover `System.loadLibrary`/JNI overhead, Zygote/ART app-process PSS, or APK delta.
+
 
 

@@ -28,6 +28,74 @@ pub fn synthetic_clean_buffer() -> Vec<u8> {
     b"synthetic\0clean\0buffer\0without\0target\0marker".to_vec()
 }
 
+/// Generates a deterministic `mb` MiB (`mb * 1024 * 1024` bytes) synthetic buffer
+/// using a fixed-seed LCG, prefixed with `b"dex\n035\0"` and embedding
+/// `b"Ldalvik/system/DexClassLoader;"` once in the middle.
+///
+/// This is NOT a valid DEX file, and pseudo-random data is a best case for literal scanning.
+pub fn synthetic_bench_buffer(mb: usize) -> Vec<u8> {
+    const HEADER: &[u8; 8] = b"dex\n035\0";
+    const MARKER: &[u8] = b"Ldalvik/system/DexClassLoader;";
+
+    let total_bytes = mb.saturating_mul(1024 * 1024);
+    let mut buf = vec![0u8; total_bytes];
+    let mut state: u64 = 0x5E9A_2D2B_0000_0001;
+    for byte in &mut buf {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        *byte = (state >> 56) as u8;
+    }
+    if total_bytes >= HEADER.len() {
+        buf[..HEADER.len()].copy_from_slice(HEADER);
+    }
+    if total_bytes >= HEADER.len() + MARKER.len() {
+        let mid = (total_bytes / 2).max(HEADER.len()).min(total_bytes - MARKER.len());
+        buf[mid..mid + MARKER.len()].copy_from_slice(MARKER);
+    }
+    buf
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemSnapshot {
+    pub vmrss_kb: Option<u64>,
+    pub vmhwm_kb: Option<u64>,
+    pub pss_kb: Option<u64>,
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn parse_proc_kb_field(contents: &str, key: &str) -> Option<u64> {
+    contents.lines().find_map(|line| {
+        let rest = line.strip_prefix(key)?.trim();
+        let num = rest.split_whitespace().next()?;
+        num.parse::<u64>().ok()
+    })
+}
+
+/// Reads process memory counters (kB) from `/proc/self/status` (`VmRSS`, `VmHWM`) and
+/// `/proc/self/smaps_rollup` (`Pss`) on Linux/Android. Returns `None` on other targets or read failure.
+pub fn mem_snapshot() -> Option<MemSnapshot> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        let status = std::fs::read_to_string("/proc/self/status").ok();
+        let vmrss_kb = status.as_deref().and_then(|s| parse_proc_kb_field(s, "VmRSS:"));
+        let vmhwm_kb = status.as_deref().and_then(|s| parse_proc_kb_field(s, "VmHWM:"));
+        let smaps = std::fs::read_to_string("/proc/self/smaps_rollup").ok();
+        let pss_kb = smaps.as_deref().and_then(|s| parse_proc_kb_field(s, "Pss:"));
+        if vmrss_kb.is_none() && vmhwm_kb.is_none() && pss_kb.is_none() {
+            None
+        } else {
+            Some(MemSnapshot {
+                vmrss_kb,
+                vmhwm_kb,
+                pss_kb,
+            })
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        None
+    }
+}
+
 /// Generates 148 deterministic synthetic YARA rules (`synth_000`..`synth_147`)
 /// exercising the `dex` module import, varying literal lengths (8..64), `any of them`,
 /// `filesize < 50MB`, and `uint32(0) == 0x0A786564` conditions.

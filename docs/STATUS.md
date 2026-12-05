@@ -7,12 +7,18 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Step 2d-2c: footprint variants and 148-rule bundle (Done)**
-- **Next Step:** **Step 2d-2b: arm64 measurements (blocked on physical arm64 device)**
+- **Current Step:** **Step 2d-2b: arm64 on-device measurements, native binaries (Done)**
+- **Next Step:** **Step 2d-2d: JNI and app-process measurement, and the 6.7 footprint decision (needs developer decisions)**
 
 ---
 
 ## What Is Done
+
+### Step 2d-2b: Physical arm64 On-Device Measurements (Native Binaries)
+- Added `synthetic_bench_buffer` (deterministic 10 MiB LCG bytes with `dex\n035\0` header and embedded loader marker; not a valid DEX) and Linux/Android `mem_snapshot` (`/proc/self/status` `VmRSS`/`VmHWM`, `/proc/self/smaps_rollup` `Pss`) in `spike/src/lib.rs`, plus `bench` mode in `spike/src/bin/bundle.rs` (`cargo test`: 4 passed).
+- Verified bidirectional cross-architecture `.yarc` bundle compatibility (`yara-x = "=1.25.0"`, `modules-dex-elf`, host x86_64 <-> physical arm64 `SM-S721B` Android 17 / API 37): both bundles are `102,542` bytes with identical SHA-256 (`D2F4C904E71B6E24F5564D4F7C0CAE4CA7561F80E388D73049CAFCBADDC48C2F`), and Variant C arm64 (`opt-level="z"`) also loads and scans the host bundle cleanly.
+- Observed on `SM-S721B` (Android 17 / API 37, `2026-12-05`; standalone `adb shell` processes only, not `System.loadLibrary`/JNI, app-process PSS, or APK delta): Variant B (`bundle` `12,374,272` B) `deserialize` `16.291–25.388 ms`, `first_scan` `11.440–13.037 ms`, steady-state 10 MiB scan medians `6.052–6.085 ms`, `VmHWM` growth `18,784–19,348 kB`, peak `PSS` `21,141 kB`; Variant C (`bundle` `7,858,400` B) `deserialize` `25.781–50.039 ms`, `first_scan` `9.290–13.884 ms`, steady-state 10 MiB scan medians `7.999–8.196 ms`, `VmHWM` growth `17,468–17,632 kB`, peak `PSS` `19,380 kB` (`dumpsys meminfo` hold run `TOTAL PSS 19,361 kB`).
+- Automated Gradle test suite unchanged: **181 tests passing across 19 test suites with 0 failures, 0 errors, and 0 skipped.**
 
 ### Step 2d-2c: Footprint Variants & 148-Rule Synthetic Bundle
 - Added feature plumbing in `spike/Cargo.toml` (`modules-all` default matching 2d-2a defaults; `modules-dex-elf` enabling `dex-module` + `elf-module` while preserving non-module defaults `constant-folding`, `exact-atoms`, `fast-regexp`, `generate-proto-code`).

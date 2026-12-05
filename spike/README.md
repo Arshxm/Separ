@@ -10,7 +10,7 @@ Step 2d evaluates whether wrapping `yara-x` in a small Rust `cdylib` library mee
 
 ## Status
 
-2d-2a and 2d-2c done; 2d-2b (arm64 measurements and cross-architecture check) blocked on a physical arm64 device.
+2d-2a, 2d-2b and 2d-2c done; JNI/app-process measurement and APK delta not yet done.
 
 ## Crate Features
 
