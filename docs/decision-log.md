@@ -1226,5 +1226,11 @@ The following items remain unverified engineering proposals or platform limits p
     - Peak `PSS`: Variant B (`21,141 kB`) and Variant C (`19,380 kB`) are all **below** `150 MB` and **below** `250 MB`.
   - Scope limitation: All ADR 0017 section 6.6/6.7 figures remain unverified proposals; these numbers were gathered from standalone `adb shell` processes, not inside an Android app process, and do not cover `System.loadLibrary`/JNI overhead, Zygote/ART app-process PSS, or APK delta.
 
+#### Implementation notes (Step 2d-2b follow-up)
+- Decided by developer, 2026-12-05: the baseline for the Android bridge is Variant B (`yara-x` features `modules-dex-elf`, default `opt-level`). The default-feature build (`modules-all`) is not the Android baseline. Variant C (`opt-level z`) is not adopted.
+- Reviewer recommendation (not a decision): the reasons recorded were `arm64-v8a` `.so` `12,588,736` B (B) vs `17,602,768` B (A) vs `10,361,256` B (C), and scan median about `6.1 ms` (B) vs about `8.0 ms` (C) in the 2d-2b shell-process runs.
+- Observed limitations (agent-run, SM-S721B, Android 17/API 37, 2026-12-05): (1) the Variant B hold run captured no `dumpsys meminfo` data (`No process found for: 17937`); only Variant C has a `dumpsys meminfo` capture (`TOTAL PSS: 19361` kB); (2) the test device reported `PAGE_SIZE 4096`, so 16 KB paging was not exercised on a device; 16 KB alignment is verified only at the ELF header level (`LOAD Align 0x4000`).
+- ADR status & scope: This decision does not edit ADR 0017 sections 6.6 or 6.7, and whether section 6.7 item 1 is considered resolved is not recorded here. ADR 0017 stays `Status: Proposed`.
+
 
 
