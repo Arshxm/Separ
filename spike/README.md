@@ -10,11 +10,13 @@ Step 2d evaluates whether wrapping `yara-x` in a small Rust `cdylib` library mee
 
 ## Status
 
-2d-2a, 2d-2b and 2d-2c done; JNI/app-process measurement and APK delta not yet done.
+2d-2a to 2d-2d done; 16 KB device paging and an app-process measurement on a real Separ app module not yet done.
 
 ## Crate Features
 
 `spike/Cargo.toml` pins `yara-x = "=1.25.0"` with `default-features = false` plus the four non-module defaults (`constant-folding`, `exact-atoms`, `fast-regexp`, `generate-proto-code`), exposing two feature flags: `modules-all` (the default, enabling `yara-x/default-modules` to match the Step 2d-2a baseline) and `modules-dex-elf` (enabling only `yara-x/dex-module` and `yara-x/elf-module` via `--no-default-features --features modules-dex-elf`). Variant B (`modules-dex-elf`, default `opt-level`) is the Android baseline per the developer decision of 2026-12-05.
+
+An optional `jni-probe` feature (`jni = "=0.22.4"`) compiles the JNI bridge symbols (`Java_io_github_arshxm_separ_probe_Native_{nativeInit,nativeScan,nativeFree,nativeMem,nativePanic}`) used by the throwaway Android app-process probe under `spike/android-probe/`. That project is excluded from the root `settings.gradle.kts`, keeps `jniLibs/` and `assets/` generated outside git, and does not affect `./gradlew test` or `:app`.
 
 ## Toolchain Prerequisites (Developer-Installed)
 

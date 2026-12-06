@@ -10,11 +10,13 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 yara-x = { version = "=1.25.0", default-features = false, features = ["constant-folding", "exact-atoms", "fast-regexp", "generate-proto-code"] }
+jni = { version = "=0.22.4", optional = true }
 
 [features]
 default = ["modules-all"]
 modules-all = ["yara-x/default-modules"]
 modules-dex-elf = ["yara-x/dex-module", "yara-x/elf-module"]
+jni-probe = ["dep:jni"]
 
 [profile.release]
 lto = true

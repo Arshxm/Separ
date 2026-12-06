@@ -287,6 +287,123 @@ pub extern "C" fn separ_yara_deliberate_panic() -> i32 {
     })
 }
 
+#[cfg(feature = "jni-probe")]
+mod jni_probe {
+    use super::*;
+    use jni::objects::{JByteArray, JClass, JString};
+    use jni::sys::{jint, jlong, jstring};
+    use jni::{EnvUnowned, Outcome};
+
+    fn fmt_kb(v: Option<u64>) -> String {
+        v.map(|n| n.to_string()).unwrap_or_else(|| "na".to_string())
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_io_github_arshxm_separ_probe_Native_nativeInit(
+        mut unowned_env: EnvUnowned<'_>,
+        _class: JClass<'_>,
+        rules_bytes: JByteArray<'_>,
+    ) -> jlong {
+        panic::catch_unwind(AssertUnwindSafe(|| {
+            match unowned_env
+                .with_env(|env| -> jni::errors::Result<jlong> {
+                    let bytes = env.convert_byte_array(&rules_bytes)?;
+                    match yara_x::Rules::deserialize(&bytes) {
+                        Ok(rules) => Ok(Box::into_raw(Box::new(SeparRulesHandle { rules })) as jlong),
+                        Err(_) => Ok(0),
+                    }
+                })
+                .into_outcome()
+            {
+                Outcome::Ok(handle) => handle,
+                Outcome::Err(_) | Outcome::Panic(_) => 0,
+            }
+        }))
+        .unwrap_or(0)
+    }
+
+    #[no_mangle]
+    pub unsafe extern "system" fn Java_io_github_arshxm_separ_probe_Native_nativeScan(
+        mut unowned_env: EnvUnowned<'_>,
+        _class: JClass<'_>,
+        handle: jlong,
+        buffer: JByteArray<'_>,
+    ) -> jint {
+        panic::catch_unwind(AssertUnwindSafe(|| {
+            if handle == 0 {
+                return SEPAR_ERR_NULL_PTR as jint;
+            }
+            match unowned_env
+                .with_env(|env| -> jni::errors::Result<jint> {
+                    let data = env.convert_byte_array(&buffer)?;
+                    let rules = &(*(handle as *const SeparRulesHandle)).rules;
+                    let mut scanner = yara_x::Scanner::new(rules);
+                    match scanner.scan(&data) {
+                        Ok(results) => Ok(results.matching_rules().len() as jint),
+                        Err(_) => Ok(SEPAR_ERR_SCAN as jint),
+                    }
+                })
+                .into_outcome()
+            {
+                Outcome::Ok(code) => code,
+                Outcome::Err(_) => SEPAR_ERR_SCAN as jint,
+                Outcome::Panic(_) => SEPAR_ERR_PANIC as jint,
+            }
+        }))
+        .unwrap_or(SEPAR_ERR_PANIC as jint)
+    }
+
+    #[no_mangle]
+    pub unsafe extern "system" fn Java_io_github_arshxm_separ_probe_Native_nativeFree(
+        _unowned_env: EnvUnowned<'_>,
+        _class: JClass<'_>,
+        handle: jlong,
+    ) {
+        let _ = panic::catch_unwind(AssertUnwindSafe(|| {
+            if handle != 0 {
+                drop(Box::from_raw(handle as *mut SeparRulesHandle));
+            }
+        }));
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_io_github_arshxm_separ_probe_Native_nativeMem(
+        mut unowned_env: EnvUnowned<'_>,
+        _class: JClass<'_>,
+    ) -> jstring {
+        panic::catch_unwind(AssertUnwindSafe(|| {
+            let formatted = match mem_snapshot() {
+                Some(m) => format!(
+                    "vmrss={} vmhwm={} pss={}",
+                    fmt_kb(m.vmrss_kb),
+                    fmt_kb(m.vmhwm_kb),
+                    fmt_kb(m.pss_kb)
+                ),
+                None => "vmrss=na vmhwm=na pss=na".to_string(),
+            };
+            match unowned_env
+                .with_env(|env| -> jni::errors::Result<jstring> {
+                    let js = JString::from_str(env, &formatted)?;
+                    Ok(js.into_raw())
+                })
+                .into_outcome()
+            {
+                Outcome::Ok(raw) => raw,
+                Outcome::Err(_) | Outcome::Panic(_) => ptr::null_mut(),
+            }
+        }))
+        .unwrap_or(ptr::null_mut())
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_io_github_arshxm_separ_probe_Native_nativePanic(
+        _unowned_env: EnvUnowned<'_>,
+        _class: JClass<'_>,
+    ) -> jint {
+        separ_yara_deliberate_panic() as jint
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -62,3 +62,7 @@ PRIVATE-NOTES.md
 # Rust spike build output and Windows native libraries (**/build/ and *.so are already covered above)
 spike/target/
 *.dll
+*.yarc
+spike/android-probe/.kotlin/
+spike/android-probe/**/jniLibs/
+spike/android-probe/**/assets/

@@ -7,12 +7,17 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Step 2d-2b: arm64 on-device measurements, native binaries (Done)**
-- **Next Step:** **Step 2d-2d: JNI and app-process measurement with the Variant B baseline (needs a decision on where the JNI test lives)**
+- **Current Step:** **Step 2d-2d: JNI and app-process measurement (Done)**
+- **Next Step:** **Step 2e: developer review of ADR 0017 spike results (decisions on 6.6/6.7 and ADR status)**
 
 ---
 
 ## What Is Done
+
+### Step 2d-2d: JNI Load and App-Process Measurement (Throwaway Android Probe)
+- Observed (agent-run, physical arm64 device `SM-S721B`, Android 17/API 37, `2026-12-06`): Built and measured the Variant B (`modules-dex-elf`, `jni-probe`) bridge inside the throwaway Gradle project `spike/android-probe/` (excluded from root `settings.gradle.kts`, `./gradlew test` unchanged at 181 tests across 19 suites).
+- APK delta (`withNative` `15,378,316` B minus `noNative` `2,512,102` B) is `12,866,214` B (`2,866,214` B above `10,000,000` B), with `lib/arm64-v8a/libsepar_yara_spike.so` packaged `Stored` (`12,854,848` B), `android:extractNativeLibs="false"`, `zipalign -c -P 16 -v 4` exit `0`, and ELF `LOAD Align 0x4000`.
+- Across 3 cold starts, `LOAD_LIB_MS` was `3.430`–`6.824` ms, `ASSET_INIT_MS` `21.473`–`59.011` ms, `FIRST_SCAN_MS` `9.649`–`22.637` ms (combined cold init + first scan `34.552`–`76.884` ms), steady scan median `6.098`–`8.084` ms (including 10 MiB `ByteArray` JNI copy), `nativePanic` returned `-99` cleanly (`alive=true`), and Run 3 hold `dumpsys meminfo` reported `TOTAL PSS: 87482` kB (`TOTAL RSS: 174193` kB).
 
 ### Step 2d-2b: Physical arm64 On-Device Measurements (Native Binaries)
 - Added `synthetic_bench_buffer` (deterministic 10 MiB LCG bytes with `dex\n035\0` header and embedded loader marker; not a valid DEX) and Linux/Android `mem_snapshot` (`/proc/self/status` `VmRSS`/`VmHWM`, `/proc/self/smaps_rollup` `Pss`) in `spike/src/lib.rs`, plus `bench` mode in `spike/src/bin/bundle.rs` (`cargo test`: 4 passed).
