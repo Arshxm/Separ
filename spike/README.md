@@ -16,7 +16,17 @@ Step 2d evaluates whether wrapping `yara-x` in a small Rust `cdylib` library mee
 
 `spike/Cargo.toml` pins `yara-x = "=1.25.0"` with `default-features = false` plus the four non-module defaults (`constant-folding`, `exact-atoms`, `fast-regexp`, `generate-proto-code`), exposing two feature flags: `modules-all` (the default, enabling `yara-x/default-modules` to match the Step 2d-2a baseline) and `modules-dex-elf` (enabling only `yara-x/dex-module` and `yara-x/elf-module` via `--no-default-features --features modules-dex-elf`). Variant B (`modules-dex-elf`, default `opt-level`) is the Android baseline per the developer decision of 2026-12-05.
 
-An optional `jni-probe` feature (`jni = "=0.22.4"`) compiles the JNI bridge symbols (`Java_io_github_arshxm_separ_probe_Native_{nativeInit,nativeScan,nativeFree,nativeMem,nativePanic}`) used by the throwaway Android app-process probe under `spike/android-probe/`. That project is excluded from the root `settings.gradle.kts`, keeps `jniLibs/` and `assets/` generated outside git, and does not affect `./gradlew test` or `:app`.
+An optional `jni-probe` feature (`jni = "=0.22.4"`) compiles the JNI bridge symbols (`Java_io_github_arshxm_separ_probe_Native_{nativeInit,nativeScan,nativeFree,nativeMem,nativePanic}`) used by the throwaway Android app-process probe under `spike/android-probe/`. That project is excluded from the root `settings.gradle.kts`, keeps `jniLibs/` and `assets/` generated outside git in `$TEMP\separ-spike-2dd` (`assets/separ-148.yarc`, `jniLibs/arm64-v8a/libsepar_yara_spike.so`), and does not affect `./gradlew test` or `:app`.
+
+### Regenerating Probe Native & Asset Inputs (`Reviewer recommendation (not a decision)`)
+
+From `spike/` in PowerShell (to populate `$TEMP\separ-spike-2dd` before building `spike/android-probe/`):
+
+```powershell
+New-Item -ItemType Directory -Force "$env:TEMP\separ-spike-2dd\assets" | Out-Null
+cargo ndk -t arm64-v8a -P 31 -o "$env:TEMP\separ-spike-2dd\jniLibs" build --release --no-default-features --features modules-dex-elf,jni-probe
+cargo run --release --bin bundle --no-default-features --features modules-dex-elf -- gen "$env:TEMP\separ-spike-2dd\assets\separ-148.yarc"
+```
 
 ## Toolchain Prerequisites (Developer-Installed)
 
