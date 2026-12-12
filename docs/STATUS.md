@@ -7,12 +7,17 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Step 2e (decisions recorded; ADR 0017 stays Proposed)**
-- **Next Step:** **ADR 0018 rule license (before M3); then :core sanitization and unscannedEntries finding (before M4)**
+- **Current Step:** **ADR 0018 rule license (recorded)**
+- **Next Step:** **M3 checklist items, then :core sanitization and unscannedEntries finding (before M4); author-display ADR before M4**
 
 ---
 
 ## What Is Done
+
+### ADR 0018: Rule License (DRL 1.1) and Rule Attribution
+- Decided by developer (2026-12-12) in `docs/decision-log.md` (`ADR 0018: Rule License (DRL 1.1) and Rule Attribution`): code remains Apache-2.0 (ADR 0003), Separ's own and community-contributed rules use DRL 1.1, and GPL-2.0 / GPL-3.0 / CC-BY-SA / non-commercial rule sets are excluded from imports.
+- Rule-match attribution display (`Proposed`), `.yarc` `author` meta preservation verification before M5, and YAML schema `author` support remain open for a separate ADR before M4.
+- Automated Gradle test suite unchanged: **181 tests passing across 19 test suites with 0 failures, 0 errors, and 0 skipped.**
 
 ### Step 2e: ADR 0017 Addendum and Decisions (2026-12-12)
 - Recorded the ADR 0017 addendum (observations from Steps 2d-2b, 2d-2d, and 2e-1; comparability notes; unverified/untested items) and developer decisions in `docs/decision-log.md` (`Step 2e: ADR 0017 addendum and decisions (2026-12-12)`).
@@ -282,7 +287,7 @@ This is a living status document tracking the current progress of `Separ`. It is
 
 ## Open Decisions & TODOs
 
-1. **Rule License:** Separate license for community detection rules (e.g. Detection Rule License) remains open; code is Apache-2.0.
+1. **Rule License:** Decided (2026-12-12, ADR 0018): DRL 1.1 for Separ's own and community-contributed rules; code stays Apache-2.0 (ADR 0003); attribution display remains Proposed.
 2. **Rule References Audit (TODOs):**
    - [ ] `perm-install-query`: Needs verified reference mapping for package visibility enumeration (currently empty `references: []`).
    - [ ] `sign-debug-cert`: Needs verified reference mapping for debug signing key exposure (currently empty `references: []`).
@@ -304,7 +309,7 @@ Before making the repository public or publishing to a public remote, complete e
 - [x] Ensure all commits use the GitHub noreply email address (`arshxm@users.noreply.github.com`).
 - [x] Apache-2.0 `LICENSE` file committed to repository root.
 - [x] Context.md and DESIGN.md stay public (decided by developer).
-- [ ] Confirm the rule license is decided.
+- [x] Confirm the rule license is decided.
 - [ ] Re-run the `./gradlew checkForbiddenFiles` check across the whole commit history.
 
 ---
@@ -314,4 +319,4 @@ Before making the repository public or publishing to a public remote, complete e
 1. Ensure the JDK 17 environment is active (`java -version`).
 2. Run `./gradlew test` to verify all 181 existing tests pass cleanly.
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
-4. M2 in progress; next is ADR 0018 rule license (before M3), followed by `:core` sanitization and `unscannedEntries` finding (before M4).
+4. M2 in progress; ADR 0018 rule license recorded — next are remaining M3 checklist items, then `:core` sanitization, `unscannedEntries` finding, and author-display ADR before M4.

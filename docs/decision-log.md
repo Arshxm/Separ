@@ -1322,6 +1322,35 @@ The following items remain unverified engineering proposals or platform limits p
 - Optional compressed-`.so` (`extractNativeLibs="true"`) APK measurement.
 - 504 B build variance and `aapt2` flake: ignore unless they recur.
 
+---
+
+## ADR 0018: Rule License (DRL 1.1) and Rule Attribution
+
+- **Date:** 2026-12-12
+- **Status:** Accepted (license choice) / Proposed (attribution display)
+- **Context:**
+  Separ's application and library code is licensed under Apache-2.0 (ADR 0003), while the rule license remained pending.
+  - `Observed (agent-run, fetched text, 2026-12-12)` from `SigmaHQ/Detection-Rule-License`, `spdx.org`, `apache.org`, and `creativecommons.org`: DRL 1.1 is permissive (MIT-structured), has no share-back requirement, and imposes no commercial-use restriction; attribution applies both when sharing rules (retain supplied `author`, rule/ruleset URI where practicable, and DRL notice) and when match output is produced (retain supplied `author`).
+  - License compatibility conclusions for importing third-party rule sets are inference, not legal advice.
+- **Decided by developer, 2026-12-12:**
+  1. Code stays Apache-2.0 (ADR 0003 unchanged).
+  2. Separ's own rules and community-contributed rules are licensed under DRL 1.1.
+  3. Rule sets under GPL-2.0, GPL-3.0, CC-BY-SA, or any non-commercial license are not imported into the rule bundle. Importing from DRL 1.1, MIT, or Apache-2.0 sources requires a per-rule check of headers and keeping their notices.
+- **Reviewer recommendation (not a decision), attribution display (open):**
+  - Keep the `Finding` JSON contract unchanged for now (ADR 0006/0016).
+  - Before M4, write a separate ADR on showing the rule author in match output (CLI text, JSON, app UI), e.g. an optional `author` field; it would change golden JSON tests.
+  - Verify that the `author` meta survives `.yarc` compilation and reaches `RawYaraMatch.meta` before M5 (currently unverified).
+  - The YAML rule schema (`schema_version: 1`, ADR 0013) has no `author` field and strict mode rejects unknown keys; the 9 YAML rules need an `author` field before DRL attribution applies to them. Needs its own decision.
+  - `CONTRIBUTING` (M3) should state that contributed rules are licensed under DRL 1.1 and must include an `author` meta field.
+- **Open items (not decided):**
+  - Where the DRL text and notices live in the repo (e.g. `rules/LICENSE.Detection.Rules.md`).
+  - In-app notices screen.
+  - Koodous terms unreadable (`unverified`).
+  - Legal review not performed.
+- **Consequences:**
+  - ADR 0018 is the record; no code changed.
+
+
 
 
 
