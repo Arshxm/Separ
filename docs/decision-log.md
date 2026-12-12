@@ -1288,6 +1288,41 @@ The following items remain unverified engineering proposals or platform limits p
   - Still not tested: panic in an unguarded `extern "system"` fn (without `catch_unwind` or `with_env` panic catching), or fatal process faults (e.g., stack overflow, OOM abort, segfault).
   - No decisions recorded; ADR 0017 sections 6.6 and 6.7 remain unedited and ADR 0017 stays `Status: Proposed`.
 
+#### Step 2e: ADR 0017 addendum and decisions (2026-12-12)
+
+##### Part A: Addendum (observations only, no verdicts)
+- **Summary of `Observed` results (copied from existing notes):**
+  - Shell-process (`Observed (agent-run, physical arm64 device SM-S721B, Android 17/API 37, 2026-12-05)`, Step 2d-2b, standalone `adb shell` processes, 10 MiB buffer): Variant B (`12,374,272` B) `DESERIALIZE_MS` `16.291–25.388`, `FIRST_SCAN_MS` `11.440–13.037`, `DESER + FIRST` `27.731–38.425` (Hold=20 `36.610`), steady `SCAN_MS` medians `6.052–6.085`, `VmHWM` growth `18,784–19,348 kB`, peak `PSS` `21,141 kB`; Variant C (`7,858,400` B) `DESERIALIZE_MS` `25.781–50.039`, `FIRST_SCAN_MS` `9.290–13.884`, `DESER + FIRST` `35.071–63.923` (Hold=20 `43.419`), steady `SCAN_MS` medians `7.999–8.196`, `VmHWM` growth `17,468–17,632 kB`, peak `PSS` `19,380 kB`, `dumpsys meminfo` hold `TOTAL PSS: 19361` kB / `TOTAL RSS: 21548` kB. Bidirectional cross-architecture `.yarc` bundle (`102,542` B, SHA-256 `D2F4C904E71B6E24F5564D4F7C0CAE4CA7561F80E388D73049CAFCBADDC48C2F`) deserialized and scanned across host `x86_64` and `arm64-v8a` (`yara-x = "=1.25.0"`, `modules-dex-elf`).
+  - App-process (`Observed (agent-run, single device, 2026-12-06)`, Step 2d-2d, `SM-S721B`, Android 17/API 37, throwaway `spike/android-probe/`, `jni = "=0.22.4"`): `.so` `12,854,848` B, `withNative` APK `15,378,316` B (`lib/arm64-v8a/libsepar_yara_spike.so` `Stored`, `android:extractNativeLibs="false"`), `noNative` APK `2,512,102` B, delta `12,866,214` B, `zipalign -c -P 16 -v 4` exit `0`, ELF `LOAD Align 0x4000`. Across 3 cold starts (10 MiB pseudo-random `ByteArray` including `convert_byte_array` copy): `LOAD_LIB_MS` `3.430`–`6.824` ms, `ASSET_INIT_MS` `21.473`–`59.011` ms, `FIRST_SCAN_MS` `9.649`–`22.637` ms, combined cold `34.552`–`76.884` ms, steady `SCAN_MS` medians `6.098`–`8.084` ms, peak `Debug.MemoryInfo.totalPss` `109,076` kB, Run 3 `dumpsys meminfo` `TOTAL PSS: 87482` kB (`TOTAL RSS: 174193` kB), `nativePanic` returned `-99` with PID unchanged (`10829`, `12664`, `13282`).
+  - Panic probe (`Observed (agent-run, single device, 2026-12-12)`, Step 2e-1, `SM-S721B`, `arm64-v8a`, Android 17/API 37, `PAGE_SIZE 4096`): `.so` `12,855,384` B, `llvm-nm -D` showed 7 `Java_` symbols; cold start (`pid=31072`) logged `PANIC_ENV_BEFORE pid=31072` -> `PANIC_ENV_RC=-98 pid=31072` (`with_env` `Outcome::Panic` path) and `PANIC_WRAPPER_BEFORE pid=31072` -> `PANIC_WRAPPER_RC=-99 pid=31072` (outer `catch_unwind` `.unwrap_or(-99)` path), followed by `FREE_OK`, `MEM after_free`, `HOLD_START`, `PROBE_DONE` in `pid=31072`.
+- **Metric comparability vs ADR 0017 section 6.6:**
+  - The section 6.6 latency rows (cold-start initialization + first scan; steady-state 10 MB scan) are comparable metrics to the measured `LOAD_LIB_MS + ASSET_INIT_MS + FIRST_SCAN_MS` and steady `SCAN_MS` values.
+  - The section 6.6 memory row (native RSS increase) and size row (compressed APK delta) are not directly comparable to what was measured (`Debug.MemoryInfo.totalPss` / `/proc/self/status` `VmRSS`; `Stored` `.so` APK delta `12,866,214` B).
+- **Not shown:**
+  - Panic in an unguarded `extern "system"` fn or fatal process faults (e.g., stack overflow, OOM abort, segfault).
+  - Behavior on any other device.
+  - Panic occurring mid-scan during a real `yara_x::Scanner::scan` invocation.
+  - 16 KB paging at runtime (test device reported `PAGE_SIZE 4096`).
+  - Byte-reproducible native builds (observed `.so` sizes `12,854,848` / `12,854,344` / `12,855,384` B across builds; cause not established).
+  - Cause of the initial `aapt2` resolution flake (`com.android.tools.build:aapt2:9.4.1-15978811`).
+- Whether this satisfies ADR 0017 section 6.7 item 5 is NOT recorded.
+
+##### Part B: Decided by developer, 2026-12-12
+1. ADR 0017 stays `Proposed`; sections 6.6 and 6.7 are not edited; this addendum is the record.
+2. No new APK size threshold is recorded; the `12,866,214` B delta is a measurement only. Universal vs per-ABI APKs and the `extractNativeLibs` choice remain open.
+3. Before M4: sanitize `title`, `location`, `explanation`, and `references` in `:core` (`YaraFindingMapper`) with `EvidenceSanitizer`, following ADR 0015; the `:cli` stdout sanitizer stays. Note that `SeparCliTest` expectations will change when implemented.
+4. Before M4: surface `unscannedEntries` as a `Source.HEURISTIC` `INFO`/`MEDIUM` finding (no JSON schema change). Wording is a draft and needs developer approval; entry names must be sanitized and capped (`5`); key detection logic on error codes, not localized text.
+5. Before M4: document that YARA offsets on `AndroidManifest.xml` index into the bytes of `ScanReport.synthesizedManifest`, not raw AXML. Encoding verified in `ScanPipeline.buildYaraEntries` (`core/src/main/kotlin/io/github/arshxm/separ/core/pipeline/ScanPipeline.kt:288`): explicit UTF-8 (`synthesizedManifest.toByteArray(Charsets.UTF_8)`).
+6. Before M5: rule bundles are compiled in CI with the same pinned `yara-x` crate AND the same feature set as the Android bridge (`modules-dex-elf`), not a separately installed `yr`; record the `1.25.0` `.yarc` header version (bytes `8..11`) at that time.
+7. Before release: verify 16 KB paging on a 16 KB device or emulator image.
+
+##### Part C: Deferred (not decided)
+- ADR 0018 rule license, before M3. The claim that DRL 1.1 is copyleft/"share-back" is unverified; read the license text before comparing options.
+- `app/` package migration (`com.not.separ` -> `io.github.arshxm.separ`) at the start of M4.
+- Optional compressed-`.so` (`extractNativeLibs="true"`) APK measurement.
+- 504 B build variance and `aapt2` flake: ignore unless they recur.
+
+
 
 
 

@@ -7,12 +7,17 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Step 2e-1: JNI-entry panic probe (Done; probe-only, no decisions recorded)**
-- **Next Step:** **Step 2e: developer review of ADR 0017 spike results (decisions on 6.6/6.7 and ADR status)**
+- **Current Step:** **Step 2e (decisions recorded; ADR 0017 stays Proposed)**
+- **Next Step:** **ADR 0018 rule license (before M3); then :core sanitization and unscannedEntries finding (before M4)**
 
 ---
 
 ## What Is Done
+
+### Step 2e: ADR 0017 Addendum and Decisions (2026-12-12)
+- Recorded the ADR 0017 addendum (observations from Steps 2d-2b, 2d-2d, and 2e-1; comparability notes; unverified/untested items) and developer decisions in `docs/decision-log.md` (`Step 2e: ADR 0017 addendum and decisions (2026-12-12)`).
+- ADR 0017 stays `Status: Proposed` with sections 6.6 and 6.7 unedited; open deferred items (ADR 0018 rule license, `app/` package migration, optional `extractNativeLibs="true"` APK measurement) recorded in Part C.
+- Automated Gradle test suite unchanged: **181 tests passing across 19 test suites with 0 failures, 0 errors, and 0 skipped.**
 
 ### Step 2e-1: JNI-Entry Panic Probe (Throwaway Android Probe, Observations Only)
 - `Observed (agent-run, single device, 2026-12-12)` (`SM-S721B`, `arm64-v8a`, Android 17/API 37, `PAGE_SIZE 4096`): Added `nativePanicInEnv` (panics inside `unowned_env.with_env(...)`; `Outcome::Panic(_)` returns `-98`) and `nativePanicInWrapper` (panics outside `with_env`, inside `panic::catch_unwind`; `.unwrap_or(-99)` returns `-99`) inside `mod jni_probe` in `spike/src/lib.rs`, without modifying the five existing JNI functions. Wired both in `spike/android-probe/.../Native.kt` and `MainActivity.kt` after `nativePanic()`.
@@ -309,4 +314,4 @@ Before making the repository public or publishing to a public remote, complete e
 1. Ensure the JDK 17 environment is active (`java -version`).
 2. Run `./gradlew test` to verify all 181 existing tests pass cleanly.
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
-4. M2 in progress; await developer review of ADR 0017 spike results (Step 2e).
+4. M2 in progress; next is ADR 0018 rule license (before M3), followed by `:core` sanitization and `unscannedEntries` finding (before M4).
