@@ -402,6 +402,37 @@ mod jni_probe {
     ) -> jint {
         separ_yara_deliberate_panic() as jint
     }
+
+    #[no_mangle]
+    pub extern "system" fn Java_io_github_arshxm_separ_probe_Native_nativePanicInEnv(
+        mut unowned_env: EnvUnowned<'_>,
+        _class: JClass<'_>,
+    ) -> jint {
+        panic::catch_unwind(AssertUnwindSafe(|| {
+            match unowned_env
+                .with_env(|_env| -> jni::errors::Result<jint> {
+                    panic!("deliberate JNI panic inside with_env");
+                })
+                .into_outcome()
+            {
+                Outcome::Ok(rc) => rc,
+                Outcome::Err(_) => SEPAR_ERR_SCAN as jint,
+                Outcome::Panic(_) => -98 as jint,
+            }
+        }))
+        .unwrap_or(SEPAR_ERR_PANIC as jint)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_io_github_arshxm_separ_probe_Native_nativePanicInWrapper(
+        _unowned_env: EnvUnowned<'_>,
+        _class: JClass<'_>,
+    ) -> jint {
+        panic::catch_unwind(AssertUnwindSafe(|| -> jint {
+            panic!("deliberate JNI panic inside wrapper catch_unwind");
+        }))
+        .unwrap_or(SEPAR_ERR_PANIC as jint)
+    }
 }
 
 #[cfg(test)]

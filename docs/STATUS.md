@@ -7,12 +7,19 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Step 2d-2d: JNI and app-process measurement (Done)**
+- **Current Step:** **Step 2e-1: JNI-entry panic probe (Done; probe-only, no decisions recorded)**
 - **Next Step:** **Step 2e: developer review of ADR 0017 spike results (decisions on 6.6/6.7 and ADR status)**
 
 ---
 
 ## What Is Done
+
+### Step 2e-1: JNI-Entry Panic Probe (Throwaway Android Probe, Observations Only)
+- `Observed (agent-run, single device, 2026-12-12)` (`SM-S721B`, `arm64-v8a`, Android 17/API 37, `PAGE_SIZE 4096`): Added `nativePanicInEnv` (panics inside `unowned_env.with_env(...)`; `Outcome::Panic(_)` returns `-98`) and `nativePanicInWrapper` (panics outside `with_env`, inside `panic::catch_unwind`; `.unwrap_or(-99)` returns `-99`) inside `mod jni_probe` in `spike/src/lib.rs`, without modifying the five existing JNI functions. Wired both in `spike/android-probe/.../Native.kt` and `MainActivity.kt` after `nativePanic()`.
+- `cargo test` (default and `modules-dex-elf,jni-probe`) passed (`4 passed; 0 failed`); `llvm-nm -D` on built `libsepar_yara_spike.so` (`12,855,384` B) confirmed all 7 `Java_` symbols.
+- Cold start (`LaunchState: COLD`, `pid=31072`) logged `PANIC_ENV_BEFORE pid=31072` -> `PANIC_ENV_RC=-98 pid=31072`, `PANIC_WRAPPER_BEFORE pid=31072` -> `PANIC_WRAPPER_RC=-99 pid=31072`, followed by `FREE_OK`, `MEM after_free`, `HOLD_START`, and `PROBE_DONE` in the same process (`pid=31072`), then uninstalled and verified absent via `pm list packages`.
+- Limitations: single device, single run; still not tested: panic in an unguarded `extern "system"` fn, or fatal process faults (stack overflow, OOM abort, segfault). No decisions recorded; ADR 0017 sections 6.6/6.7 unchanged and ADR 0017 stays `Status: Proposed`.
+- Automated Gradle test suite unchanged: **181 tests passing across 19 test suites with 0 failures, 0 errors, and 0 skipped.**
 
 ### Step 2d-2d: JNI Load and App-Process Measurement (Throwaway Android Probe)
 - `Observed (agent-run, single device, 2026-12-06)` (`SM-S721B`, Android 17/API 37): Built and measured the Variant B (`modules-dex-elf`, `jni-probe`) bridge inside the throwaway Gradle project `spike/android-probe/` (location decided by developer 2026-12-05; excluded from root `settings.gradle.kts`, `./gradlew test` unchanged at 181 tests across 19 suites). Probe inputs are read from `$TEMP\separ-spike-2dd` (`assets/separ-148.yarc`, `jniLibs/arm64-v8a`).
@@ -302,4 +309,4 @@ Before making the repository public or publishing to a public remote, complete e
 1. Ensure the JDK 17 environment is active (`java -version`).
 2. Run `./gradlew test` to verify all 181 existing tests pass cleanly.
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
-4. M2 in progress; await developer review before starting Step 2d.
+4. M2 in progress; await developer review of ADR 0017 spike results (Step 2e).

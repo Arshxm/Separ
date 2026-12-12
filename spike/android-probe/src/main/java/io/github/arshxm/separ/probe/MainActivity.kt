@@ -128,6 +128,14 @@ class MainActivity : Activity() {
             val panicRc = Native.nativePanic()
             logLine("PANIC_RC=$panicRc pid=${Process.myPid()} alive=true", lines)
 
+            logLine("PANIC_ENV_BEFORE pid=${Process.myPid()}", lines)
+            val panicEnvRc = Native.nativePanicInEnv()
+            logLine("PANIC_ENV_RC=$panicEnvRc pid=${Process.myPid()}", lines)
+
+            logLine("PANIC_WRAPPER_BEFORE pid=${Process.myPid()}", lines)
+            val panicWrapperRc = Native.nativePanicInWrapper()
+            logLine("PANIC_WRAPPER_RC=$panicWrapperRc pid=${Process.myPid()}", lines)
+
             Native.nativeFree(handle)
             logLine("FREE_OK", lines)
             logLine("MEM after_free totalPss_kb=${totalPssKb()} ${Native.nativeMem()}", lines)

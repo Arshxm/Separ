@@ -15,4 +15,10 @@ object Native {
 
     @JvmStatic
     external fun nativePanic(): Int
+
+    @JvmStatic
+    external fun nativePanicInEnv(): Int
+
+    @JvmStatic
+    external fun nativePanicInWrapper(): Int
 }

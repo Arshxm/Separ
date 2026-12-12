@@ -1271,5 +1271,23 @@ The following items remain unverified engineering proposals or platform limits p
   - Synthetic 148-rule bundle and pseudo-random 10 MiB buffer (not real malware/APK DEX payloads); timings include Kotlin `ByteArray` JNI copy; measurement ran in throwaway `spike/android-probe/` reading `$TEMP\separ-spike-2dd`, not `:app`.
   - ADR 0017 sections 6.6 and 6.7 remain unedited and ADR 0017 stays `Status: Proposed`.
 
+#### Implementation notes (Step 2e-1)
+- **Probe additions (no decisions recorded):** Added `Java_io_github_arshxm_separ_probe_Native_nativePanicInEnv` (panics inside `unowned_env.with_env(...)`; `Outcome::Panic(_)` returns `-98`) and `Java_io_github_arshxm_separ_probe_Native_nativePanicInWrapper` (panics outside `with_env` inside `panic::catch_unwind`; `.unwrap_or(-99)` returns `-99`) inside `mod jni_probe` (`feature = "jni-probe"`) in `spike/src/lib.rs`, without changing the five existing JNI functions (`nativeInit`, `nativeScan`, `nativeFree`, `nativeMem`, `nativePanic`). Added `nativePanicInEnv()` and `nativePanicInWrapper()` to `spike/android-probe/src/main/java/io/github/arshxm/separ/probe/Native.kt` and called them in `MainActivity.kt` after `nativePanic()`, logging `Process.myPid()` before and after each call with no hardcoded `"alive"` string.
+- **Build & symbols (`Observed (agent-run, single device, 2026-12-12)`):**
+  - `cargo test` (default features) and `cargo test --no-default-features --features modules-dex-elf,jni-probe` both passed (`4 passed; 0 failed`).
+  - `cargo ndk -t arm64-v8a -P 31` (`modules-dex-elf,jni-probe`) built `libsepar_yara_spike.so` (`12,855,384` B); `llvm-nm -D` reported 7 `Java_io_github_arshxm_separ_probe_Native_*` dynamic symbols (`nativeFree`, `nativeInit`, `nativeMem`, `nativePanic`, `nativePanicInEnv`, `nativePanicInWrapper`, `nativeScan`).
+  - `assembleWithNativeDebug` succeeded.
+- **On-device observation (`Observed (agent-run, single device, 2026-12-12)`, `SM-S721B`, `arm64-v8a`, Android 17/API 37, `PAGE_SIZE 4096`):**
+  - Cold start (`am start -W`: `LaunchState: COLD`, `TotalTime: 680` ms, `WaitTime: 692` ms, `pid=31072`):
+    - `PANIC_ENV_BEFORE pid=31072` -> `PANIC_ENV_RC=-98 pid=31072`
+    - `PANIC_WRAPPER_BEFORE pid=31072` -> `PANIC_WRAPPER_RC=-99 pid=31072`
+  - Subsequent `SeparProbe` log lines in `pid=31072` printed (`FREE_OK`, `MEM after_free totalPss_kb=103578 vmrss=172908 vmhwm=180636 pss=88037`, `HOLD_START pid=31072 hold_secs=20`, `PROBE_DONE`).
+  - Uninstalled via `adb uninstall io.github.arshxm.separ.probe` (`Success`) and confirmed absent with `adb shell pm list packages io.github.arshxm.separ.probe` (empty).
+- **Limitations & ADR status:**
+  - Single device (`SM-S721B`, Android 17/API 37, `PAGE_SIZE 4096`), single cold-start run.
+  - Still not tested: panic in an unguarded `extern "system"` fn (without `catch_unwind` or `with_env` panic catching), or fatal process faults (e.g., stack overflow, OOM abort, segfault).
+  - No decisions recorded; ADR 0017 sections 6.6 and 6.7 remain unedited and ADR 0017 stays `Status: Proposed`.
+
+
 
 
