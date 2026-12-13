@@ -7,12 +7,18 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Docs: Context.md rule-license wording (2026-12-13)**
-- **Next Step:** **Remaining M3 checklist items (full-history checkForbiddenFiles scan), then :core sanitization, unscannedEntries finding, and author-display ADR (before M4)**
+- **Current Step:** **Docs: history scan recorded (2026-12-13)**
+- **Next Step:** **M3 files (README, CONTRIBUTING stating DRL 1.1 and required author meta, PR/issue templates, rule-validation CI, 10-20 seed rules); decide DRL notice location; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR, app/ package migration**
 
 ---
 
 ## What Is Done
+
+### Docs: forbidden-file history scan (2026-12-13)
+- Scope: `24` commits across all refs (`main` and `remotes/origin/main` only, no tags; `120` unique paths; `HEAD 15ae56f`).
+- Results: no forbidden extensions or paths from the `checkForbiddenFiles` list, no credential paths, only `arshxm@users.noreply.github.com` as author/committer email, and `0` privacy-pattern hits across `git log --all -p` (top 10 largest blobs are all `docs/decision-log.md`, max `163,199` B). Point-in-time: `checkForbiddenFiles` itself only inspects tracked files (`git ls-files`), so re-run the history scan right before the repo is made public.
+- Not covered: commit-message trailers, unreachable objects, and secret strings in file content outside the privacy regex.
+- No code changed; Gradle suite unchanged at **181 tests passing across 19 test suites with 0 failures, 0 errors, and 0 skipped** (not re-run, docs-only).
 
 ### Docs: Context.md rule-license wording (2026-12-13)
 - `Context.md` sections 13 and 14 now match ADR 0018.
@@ -315,7 +321,7 @@ Before making the repository public or publishing to a public remote, complete e
 - [x] Apache-2.0 `LICENSE` file committed to repository root.
 - [x] Context.md and DESIGN.md stay public (decided by developer).
 - [x] Confirm the rule license is decided.
-- [ ] Re-run the `./gradlew checkForbiddenFiles` check across the whole commit history.
+- [x] Re-run forbidden-file checks across the whole commit history (read-only scan, 2026-12-13, HEAD 15ae56f: 24 commits, all refs; no forbidden extensions or paths from the checkForbiddenFiles list, no credential paths, only the noreply author/committer email, 0 privacy-pattern hits). Point-in-time: the Gradle task itself only checks tracked files, so re-run the history scan right before the repo is made public.
 
 ---
 
@@ -324,4 +330,4 @@ Before making the repository public or publishing to a public remote, complete e
 1. Ensure the JDK 17 environment is active (`java -version`).
 2. Run `./gradlew test` to verify all 181 existing tests pass cleanly.
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
-4. M2 in progress; ADR 0018 rule license recorded — next are remaining M3 checklist items, then `:core` sanitization, `unscannedEntries` finding, and author-display ADR before M4.
+4. M2 in progress; next: M3 files (README, CONTRIBUTING stating DRL 1.1 and required author meta, PR/issue templates, rule-validation CI, 10-20 seed rules); decide DRL notice location; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR, app/ package migration.
