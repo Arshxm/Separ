@@ -1350,6 +1350,11 @@ The following items remain unverified engineering proposals or platform limits p
 - **Consequences:**
   - ADR 0018 is the record; no code changed.
 
+### Addendum (2026-12-13)
+- Decided by developer, 2026-12-13: the DRL 1.1 text and notices live at `rules/LICENSE.Detection.Rules.md`, with a note in `README.md`.
+- Source of the text: `https://raw.githubusercontent.com/SigmaHQ/Detection-Rule-License/9900a183487aa09e4ec2cacfbd0efd5afb2ee5c7/LICENSE.Detection.Rules.md`, commit `9900a183487aa09e4ec2cacfbd0efd5afb2ee5c7`, SHA-256 `D5F4C36A0528E01CFDD9E4FC60879201D3AF49B41C520200643D321FE53DA5F9`.
+- Still open: whether the notice ships inside the CLI jar (`copyRules` packages `rules/yaml/` only), an in-app notices screen, the `author` meta requirement for contributions, attribution display, legal review.
+
 
 
 

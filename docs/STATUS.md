@@ -7,12 +7,18 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Docs: history scan recorded (2026-12-13)**
-- **Next Step:** **M3 files (README, CONTRIBUTING stating DRL 1.1 and required author meta, PR/issue templates, rule-validation CI, 10-20 seed rules); decide DRL notice location; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR, app/ package migration**
+- **Current Step:** **Docs: DRL notice location recorded, license file and README stub added (2026-12-13)**
+- **Next Step:** **CONTRIBUTING (DRL 1.1 and required author meta, pending developer approval of that requirement), PR/issue templates, rule-validation CI, 10-20 seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR, app/ package migration**
 
 ---
 
 ## What Is Done
+
+### Docs: DRL notice location, license file, and README stub (2026-12-13)
+- Recorded developer decision (2026-12-13) in `docs/decision-log.md` (`ADR 0018` Addendum): DRL 1.1 text and notices live at `rules/LICENSE.Detection.Rules.md` with a license note in `README.md`.
+- Added verbatim official DRL 1.1 text (`1,896` B, SHA-256 `D5F4C36A0528E01CFDD9E4FC60879201D3AF49B41C520200643D321FE53DA5F9`, from `SigmaHQ/Detection-Rule-License` commit `9900a183487aa09e4ec2cacfbd0efd5afb2ee5c7`) at `rules/LICENSE.Detection.Rules.md` and created minimal `README.md` stub.
+- Still open: CLI jar packaging of the notice (`copyRules` packages `rules/yaml/` only), in-app notices screen, `author` meta requirement for contributions, attribution display, and legal review.
+- No code changed; Gradle suite unchanged at **181 tests passing across 19 test suites with 0 failures, 0 errors, and 0 skipped** (not re-run, docs-only).
 
 ### Docs: forbidden-file history scan (2026-12-13)
 - Scope: `24` commits across all refs (`main` and `remotes/origin/main` only, no tags; `120` unique paths; `HEAD 15ae56f`).
@@ -330,4 +336,4 @@ Before making the repository public or publishing to a public remote, complete e
 1. Ensure the JDK 17 environment is active (`java -version`).
 2. Run `./gradlew test` to verify all 181 existing tests pass cleanly.
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
-4. M2 in progress; next: M3 files (README, CONTRIBUTING stating DRL 1.1 and required author meta, PR/issue templates, rule-validation CI, 10-20 seed rules); decide DRL notice location; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR, app/ package migration.
+4. M2 in progress; next: CONTRIBUTING (DRL 1.1 and required author meta, pending developer approval of that requirement), PR/issue templates, rule-validation CI, 10-20 seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR, app/ package migration.
