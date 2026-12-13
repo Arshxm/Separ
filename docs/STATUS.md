@@ -7,12 +7,17 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **ADR 0018 rule license (recorded)**
-- **Next Step:** **M3 checklist items, then :core sanitization and unscannedEntries finding (before M4); author-display ADR before M4**
+- **Current Step:** **Docs: Context.md rule-license wording (2026-12-13)**
+- **Next Step:** **Remaining M3 checklist items (full-history checkForbiddenFiles scan), then :core sanitization, unscannedEntries finding, and author-display ADR (before M4)**
 
 ---
 
 ## What Is Done
+
+### Docs: Context.md rule-license wording (2026-12-13)
+- `Context.md` sections 13 and 14 now match ADR 0018.
+- No code changed; Gradle suite unchanged at 181 tests / 19 suites (not re-run, docs-only).
+- Still open: DRL text/notice location (reviewer recommendation only: `rules/LICENSE.Detection.Rules.md` plus a README note, not decided, file not created), the author-display ADR, and the full-history `checkForbiddenFiles` scan.
 
 ### ADR 0018: Rule License (DRL 1.1) and Rule Attribution
 - Decided by developer (2026-12-12) in `docs/decision-log.md` (`ADR 0018: Rule License (DRL 1.1) and Rule Attribution`): code remains Apache-2.0 (ADR 0003), Separ's own and community-contributed rules use DRL 1.1, and GPL-2.0 / GPL-3.0 / CC-BY-SA / non-commercial rule sets are excluded from imports.

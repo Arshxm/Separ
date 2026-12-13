@@ -246,8 +246,8 @@ Design brief decisions in `DESIGN.md` (adjust if you disagree): seed color #2F6B
 ## 13. Licensing
 
 - Code: Apache-2.0 (**Decided** - see ADR 0003).
-- Rules: separate rule license (e.g. Detection Rule License) so contributors know reuse terms (**Pending decision**).
-- Verify license compatibility before importing rules from other repos. Check the license of any engine or library adopted (YARA and YARA-X are BSD-licensed as far as known; confirm).
+- Rules: Detection Rule License (DRL) 1.1 for Separ's own and community-contributed rules (**Decided** - see ADR 0018). Code stays Apache-2.0.
+- Verify license compatibility before importing rules from other repos. Check the license of any engine or library adopted (YARA and YARA-X are BSD-licensed as far as known; confirm). Rule sets under GPL-2.0, GPL-3.0, CC-BY-SA or any non-commercial license are not imported; DRL 1.1, MIT and Apache-2.0 sources need a per-rule header check and kept notices (**Decided**, ADR 0018).
 
 ## 14. Open decisions
 
@@ -255,8 +255,8 @@ Design brief decisions in `DESIGN.md` (adjust if you disagree): seed color #2F6B
 - Distribution: **Decided** for now: GitHub releases only. F-Droid or IzzyOnDroid later is optional; revisit `QUERY_ALL_PACKAGES` then. Decide how the app itself is updated (GitHub releases, and whether to document Obtainium-style updating); rule bundles update separately and are signed.
 - Whether to add the vulnerability-indicator YAML rules at M1/M3.
 - Whether the activity-log baseline is per-app only, and when it is scheduled.
-- Rule license choice.
-- Which existing community rule sets are compatible to import.
+- Rule license: **Decided** DRL 1.1 (ADR 0018). Showing the rule author in match output is still open and needs its own ADR before M4.
+- Community rule sets: exclusion list **Decided** (ADR 0018); which specific sets can be imported is still a per-rule check.
 - Confirm the list of ideas carried forward and the design decisions in section 11.
 - Later, if regular users arrive: the `advice` field, glossary sheets, a first-run screen, and what the app says when a rule with MALICIOUS severity matches without implying a verdict.
 
