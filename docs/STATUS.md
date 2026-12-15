@@ -7,12 +7,17 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Docs: CONTRIBUTING.md and author-required decision recorded (2026-12-13)**
-- **Next Step:** **PR/issue templates, rule-validation CI, 10-20 seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
+- **Current Step:** **Docs: PR and issue templates added (2026-12-13)**
+- **Next Step:** **Rule-validation CI (approach to be decided), 10-20 seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
 
 ---
 
 ## What Is Done
+
+### Docs: PR and issue templates added (2026-12-13)
+- Added `.github/PULL_REQUEST_TEMPLATE.md` and `.github/ISSUE_TEMPLATE/` (`rule_request.md`, `false_positive.md`, `bug_report.md`).
+- Template wording is draft (reviewer recommendation, not a decision); front-matter labels (`rule-request`, `false-positive`, `bug`) are named in the templates only.
+- No code changed; Gradle suite unchanged at **181 tests passing across 19 test suites with 0 failures, 0 errors, and 0 skipped** (not re-run, docs-only).
 
 ### Docs: CONTRIBUTING.md and author-required decision (2026-12-13)
 - Recorded developer decision (2026-12-13) in `docs/decision-log.md` (`ADR 0018` Addendum): contributed rules must carry an `author` field (YARA `meta`), while author display in output (separate ADR before M4), YAML schema `author` support, and CI enforcement remain open.
@@ -341,4 +346,4 @@ Before making the repository public or publishing to a public remote, complete e
 1. Ensure the JDK 17 environment is active (`java -version`).
 2. Run `./gradlew test` to verify all 181 existing tests pass cleanly.
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
-4. M2 in progress; next: PR/issue templates, rule-validation CI, 10-20 seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration.
+4. M2 in progress; next: Rule-validation CI (approach to be decided), 10-20 seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration.
