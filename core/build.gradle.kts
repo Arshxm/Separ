@@ -45,3 +45,17 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
 }
+
+tasks.register<JavaExec>("lintYaraRules") {
+    group = "verification"
+    description = "Lints YARA rule files for metadata and wording policy (never runs yr)."
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("io.github.arshxm.separ.core.rules.YaraRuleLinterMainKt")
+    val customDir = providers.gradleProperty("yaraRulesDir").orNull
+    val rulesDir = if (!customDir.isNullOrBlank()) {
+        rootProject.file(customDir).absolutePath
+    } else {
+        rootProject.file("rules/yara").absolutePath
+    }
+    args(rulesDir)
+}

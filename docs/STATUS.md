@@ -7,12 +7,39 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Docs/config: .gitattributes eol=lf for YARA rule files (2026-12-13)**
-- **Next Step:** **Kotlin YARA rule linter in :core with Gradle task and tests, then yr check CI workflow (ADR 0019); real sample hashes for seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
+- **Current Step:** **Kotlin YARA rule linter and lintYaraRules task (2026-12-13)**
+- **Next Step:** **yr check CI workflow (needs developer approval of how CI installs yr 1.23.0), real sample hashes for seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
 
 ---
 
 ## What Is Done
+
+### Kotlin YARA rule linter and lintYaraRules task (2026-12-13)
+- Added pure-Kotlin `YaraRuleLinter` (`core/src/main/kotlin/io/github/arshxm/separ/core/rules/YaraRuleLinter.kt`), sanitized CLI entry point `YaraRuleLinterMain` (`YaraRuleLinterMain.kt`), `lintYaraRules` `JavaExec` task in `core/build.gradle.kts` (default `rules/yara`, `-PyaraRulesDir=<dir>` override; not wired into `test` or `check`), and `YaraRuleLinterTest` (`13` tests).
+- Checks implemented: `bom`, `required-meta` (`author`, `title`, `explanation`, `severity`, `confidence`, `date`, `description`, `reference`; `hash` not required), `title-length` (`< 60`), `forbidden-words` (exact `RuleLintTest` list on lowercase `title + " " + explanation`), `suspicious-wording`, `unique-id`, and `reserved-id` (`separ_sentinel`).
+- Verification: `.\gradlew.bat lintYaraRules` exited `0` (`3 file(s) checked, 0 violations.`); negative check on temp bad `.yar` exited `1` reporting 8 violations (temp dir removed); `checkForbiddenFiles` exited `0` (`130 files checked, 12 in spike/`); `yr` is never run by Gradle or tests.
+- Not covered by linter: YARA syntax (`yr check` in future CI), severity/confidence value validation, one-rule-per-file check, reference URL checks, placeholder `hash` detection, performance/false-positive checks, and YAML rule `author` validation.
+- Automated Gradle test suite: **194 tests passing across 20 test suites with 0 failures, 0 errors, and 0 skipped.**
+  - `SeparCliTest`: 15 tests
+  - `ResilientZipExtractorTest`: 10 tests
+  - `ArscLibBehaviorTest`: 5 tests
+  - `ManifestParserTest`: 9 tests
+  - `ManifestTextFormatterTest`: 5 tests
+  - `FindingTest`: 5 tests
+  - `ScanPipelineTest`: 22 tests
+  - `RuleEvaluatorTest`: 25 tests
+  - `RuleLintTest`: 2 tests
+  - `YamlRuleLoaderTest`: 9 tests
+  - `YaraRuleLinterTest`: 13 tests
+  - `ApkSigBehaviorTest`: 4 tests
+  - `SignatureInspectorTest`: 9 tests
+  - `EvidenceSanitizerTest`: 10 tests
+  - `FakeYaraScannerTest`: 2 tests
+  - `SyntheticYaraFindingsTest`: 6 tests
+  - `YaraFindingMapperTest`: 15 tests
+  - `YrMatchDecoderTest`: 4 tests
+  - `YrNdjsonParserTest`: 4 tests
+  - `YrProcessScannerTest`: 20 tests
 
 ### Docs/config: .gitattributes eol=lf for YARA rule files (2026-12-13)
 - Added `*.yar text eol=lf` and `*.yara text eol=lf` directly after `*.md text eol=lf` in `.gitattributes` so YARA rule files stay LF on Windows checkouts.
@@ -360,6 +387,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `./gradlew test` to verify all 181 existing tests pass cleanly.
+2. Run `.\gradlew.bat test` to verify all 194 existing tests across 20 suites pass cleanly.
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
-4. M2 in progress; next: Kotlin YARA rule linter in :core with Gradle task and tests, then yr check CI workflow (ADR 0019); real sample hashes for seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration.
+4. M2 in progress; next: yr check CI workflow (needs developer approval of how CI installs yr 1.23.0), real sample hashes for seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration.

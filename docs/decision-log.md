@@ -1370,6 +1370,11 @@ The following items remain unverified engineering proposals or platform limits p
 - **Open (not decided):** how CI installs the pinned `yr`; GitHub Actions workflow layout; whether `yr` 1.23.0 syntax checking is sufficient for rules the Android bridge compiles with crate 1.25.0 (unverified); performance and false-positive checks from Context.md section 6 (not part of this step); YAML rule validation (YAML `author` support is still undecided).
 - **Consequences:** no code changed; ADR 0019 is the record.
 
+### Addendum (2026-12-13)
+- Decided by developer, 2026-12-13: (1) hand-written meta reader, not a full YARA parser; (2) required fields are `author`, `title`, `explanation`, `severity`, `confidence`, `date`, `description`, `reference` (`hash` not required); (3) linter, Gradle task and tests live in `:core`, default `test` never runs `yr`, `yr check` only in a future GitHub Actions workflow.
+- Implemented: `YaraRuleLinter`, `YaraRuleLinterMain`, task `lintYaraRules`, tests (`YaraRuleLinterTest`: 13 tests; full suite: 194 tests across 20 suites, 0 failures).
+- Not decided: how CI installs `yr` 1.23.0, workflow layout, severity/confidence value validation, one-rule-per-file check, replacing placeholder hashes, performance and false-positive CI checks, YAML rule validation.
+
 
 
 
