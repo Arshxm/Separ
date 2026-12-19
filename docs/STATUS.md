@@ -7,12 +7,18 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Docs: ADR 0019 rule-validation CI approach recorded (2026-12-13)**
-- **Next Step:** **2-3 seed YARA rules (content from developer), then linter and CI; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
+- **Current Step:** **Seed YARA rules drafted (3 generic rules, placeholder hashes) (2026-12-13)**
+- **Next Step:** **Developer review of rule text; then Kotlin linter + yr check CI (ADR 0019); then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
 
 ---
 
 ## What Is Done
+
+### Seed YARA rules drafted (3 generic rules, placeholder hashes) (2026-12-13)
+- Added 3 generic DEX rules under `rules/yara/dex/`: `Android_Loads_Code_At_Runtime` (`android_loads_code_at_runtime.yar`), `Android_Loads_Dex_From_Memory` (`android_loads_dex_from_memory.yar`), and `Android_Runs_Shell_Commands` (`android_runs_shell_commands.yar`).
+- `hash` in all 3 rules is a labeled placeholder (empty-input SHA-256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`); real sample hashes are still needed.
+- Wording and detection logic are draft, untested against any APK or corpus (`yr check` with `yara-x-cli 1.23.0` returned `[ PASS ]` for all 3; no BOM, LF endings, unique IDs, no forbidden words/`!`, titles 21–22 chars).
+- No code changed; Gradle suite unchanged at **181 tests passing across 19 test suites with 0 failures, 0 errors, and 0 skipped** (not re-run).
 
 ### Docs: ADR 0019 rule-validation CI approach recorded (2026-12-13)
 - Recorded `ADR 0019: Rule-Validation CI Approach` (`Status: Accepted (approach) / Open (details)`) in `docs/decision-log.md`.
@@ -351,4 +357,4 @@ Before making the repository public or publishing to a public remote, complete e
 1. Ensure the JDK 17 environment is active (`java -version`).
 2. Run `./gradlew test` to verify all 181 existing tests pass cleanly.
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
-4. M2 in progress; next: 2-3 seed YARA rules (content from developer), then linter and CI; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration.
+4. M2 in progress; next: Developer review of rule text; then Kotlin linter + yr check CI (ADR 0019); then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration.
