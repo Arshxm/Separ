@@ -7,12 +7,43 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Kotlin YARA rule linter and lintYaraRules task (2026-12-13)**
+- **Current Step:** **Linter hardening (2026-12-19)**
 - **Next Step:** **yr check CI workflow (needs developer approval of how CI installs yr 1.23.0), real sample hashes for seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
 
 ---
 
 ## What Is Done
+
+### Linter hardening (2026-12-19)
+- Hardened `YaraRuleLinter` and `YaraRuleLinterMain` (reviewer recommendation, not a decision; see ADR 0019 Addendum 2026-12-19):
+  - Added `severity-value` (`info`, `suspicious`, `malicious`) and `confidence-value` (`low`, `medium`, `high`) checks (trim, case-insensitive; non-string or disallowed present values reported; missing/blank keys stay with `required-meta`).
+  - Extended rule header regex for leading `private`/`global` modifiers (any number, any order) so `unique-id` and `reserved-id` apply; added additive `rule-modifier` violation (`"private/global rules are not supported in Separ rule bundles"`).
+  - Added `no-rule` violation when a file parses to zero rules (reports both `bom` and `no-rule` when a BOM is also present).
+  - Updated `YaraRuleLinterMain.lintDirectory` to print sanitized `"No .yar or .yara files found in <dir>"` and return `1` when the directory contains zero `.yar`/`.yara` files.
+- Added 9 tests in `YaraRuleLinterTest` (now 22 tests; existing 13 tests unchanged except exact `assertEquals(4, order1.size)` in deterministic-order test).
+- Verification (`Observed (agent-run, 2026-12-19)`): `lintYaraRules` exited `0` (`3 file(s) checked, 0 violations.`); `checkForbiddenFiles` exited `0` (`133 files checked, 12 in spike/.`); negative checks on temp bad `.yar` (`private rule` + `severity = "suspicous"`) and empty temp dir each exited `1` (temp dirs removed). `yr` was not run.
+- Still not covered: YARA syntax (`yr check` in future CI), one-rule-per-file check, placeholder hash detection, reference URL check, performance/false-positive checks, YAML rule `author` validation, how CI installs `yr` 1.23.0, and workflow layout.
+- Automated Gradle test suite: **203 tests passing across 20 test suites with 0 failures, 0 errors, and 0 skipped.**
+  - `SeparCliTest`: 15 tests
+  - `ResilientZipExtractorTest`: 10 tests
+  - `ArscLibBehaviorTest`: 5 tests
+  - `ManifestParserTest`: 9 tests
+  - `ManifestTextFormatterTest`: 5 tests
+  - `FindingTest`: 5 tests
+  - `ScanPipelineTest`: 22 tests
+  - `RuleEvaluatorTest`: 25 tests
+  - `RuleLintTest`: 2 tests
+  - `YamlRuleLoaderTest`: 9 tests
+  - `YaraRuleLinterTest`: 22 tests
+  - `ApkSigBehaviorTest`: 4 tests
+  - `SignatureInspectorTest`: 9 tests
+  - `EvidenceSanitizerTest`: 10 tests
+  - `FakeYaraScannerTest`: 2 tests
+  - `SyntheticYaraFindingsTest`: 6 tests
+  - `YaraFindingMapperTest`: 15 tests
+  - `YrMatchDecoderTest`: 4 tests
+  - `YrNdjsonParserTest`: 4 tests
+  - `YrProcessScannerTest`: 20 tests
 
 ### Kotlin YARA rule linter and lintYaraRules task (2026-12-13)
 - Added pure-Kotlin `YaraRuleLinter` (`core/src/main/kotlin/io/github/arshxm/separ/core/rules/YaraRuleLinter.kt`), sanitized CLI entry point `YaraRuleLinterMain` (`YaraRuleLinterMain.kt`), `lintYaraRules` `JavaExec` task in `core/build.gradle.kts` (default `rules/yara`, `-PyaraRulesDir=<dir>` override; not wired into `test` or `check`), and `YaraRuleLinterTest` (`13` tests).
@@ -387,6 +418,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `.\gradlew.bat test` to verify all 194 existing tests across 20 suites pass cleanly.
+2. Run `.\gradlew.bat test` to verify all 203 existing tests across 20 suites pass cleanly.
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
 4. M2 in progress; next: yr check CI workflow (needs developer approval of how CI installs yr 1.23.0), real sample hashes for seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration.

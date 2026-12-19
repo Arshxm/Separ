@@ -35,6 +35,11 @@ object YaraRuleLinterMain {
                 }
         }
 
+        if (ruleFiles.isEmpty()) {
+            err.println(EvidenceSanitizer.sanitizeSingleLine("No .yar or .yara files found in $dir"))
+            return 1
+        }
+
         val violations = YaraRuleLinter.lint(ruleFiles)
         for (v in violations) {
             out.println(EvidenceSanitizer.sanitizeSingleLine("${v.file}: [${v.check}] ${v.message}"))

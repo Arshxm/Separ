@@ -149,7 +149,7 @@ class YaraRuleLinterTest {
         val order1 = YaraRuleLinter.lint(listOf(badA, badB))
         val order2 = YaraRuleLinter.lint(listOf(badB, badA))
         assertEquals(order1, order2)
-        assertTrue(order1.size >= 4)
+        assertEquals(4, order1.size)
     }
 
     @Test
@@ -183,5 +183,83 @@ class YaraRuleLinterTest {
         assertTrue(output.contains("[title-length]"), "Expected check name in output: $output")
         assertTrue(!output.contains('\u001b'), "Expected ESC to be sanitized: $output")
         assertTrue(output.contains("\\u001b"), "Expected escaped ESC in output: $output")
+    }
+
+    @Test
+    fun `invalid severity value triggers only severity-value check`() {
+        val rule = validRule(severity = "suspicous")
+        val violations = YaraRuleLinter.lint(listOf(fileOf("dex/bad_severity.yar", rule)))
+        assertEquals(listOf("severity-value"), violations.map { it.check })
+    }
+
+    @Test
+    fun `invalid confidence value triggers only confidence-value check`() {
+        val rule = validRule(confidence = "certain")
+        val violations = YaraRuleLinter.lint(listOf(fileOf("dex/bad_confidence.yar", rule)))
+        assertEquals(listOf("confidence-value"), violations.map { it.check })
+    }
+
+    @Test
+    fun `non-string severity triggers only severity-value check`() {
+        val rule = validRule(severity = null, extraMeta = "        severity = 3")
+        val violations = YaraRuleLinter.lint(listOf(fileOf("dex/non_string_severity.yar", rule)))
+        assertEquals(listOf("severity-value"), violations.map { it.check })
+    }
+
+    @Test
+    fun `uppercase valid severity and confidence pass with zero violations`() {
+        val files = listOf(
+            fileOf("dex/upper_info.yar", validRule(id = "Android_Upper_Info", severity = " INFO ", confidence = " LOW ")),
+            fileOf("dex/upper_susp.yar", validRule(id = "Android_Upper_Susp", severity = "SUSPICIOUS", confidence = "MEDIUM")),
+            fileOf("dex/upper_mal.yar", validRule(id = "Android_Upper_Mal", severity = "MALICIOUS", confidence = "HIGH"))
+        )
+        val violations = YaraRuleLinter.lint(files)
+        assertTrue(violations.isEmpty(), "Expected no violations, got: $violations")
+    }
+
+    @Test
+    fun `private rule triggers only rule-modifier check`() {
+        val rule = validRule().replaceFirst("rule ", "private rule ")
+        val violations = YaraRuleLinter.lint(listOf(fileOf("dex/private.yar", rule)))
+        assertEquals(listOf("rule-modifier"), violations.map { it.check })
+        assertEquals(YaraRuleLinter.RULE_MODIFIER_MESSAGE, violations.single().message)
+    }
+
+    @Test
+    fun `global rule triggers only rule-modifier check`() {
+        val rule = validRule().replaceFirst("rule ", "global rule ")
+        val violations = YaraRuleLinter.lint(listOf(fileOf("dex/global.yar", rule)))
+        assertEquals(listOf("rule-modifier"), violations.map { it.check })
+        assertEquals(YaraRuleLinter.RULE_MODIFIER_MESSAGE, violations.single().message)
+    }
+
+    @Test
+    fun `file with no rule triggers only no-rule check`() {
+        val violations = YaraRuleLinter.lint(listOf(fileOf("dex/empty.yar", "// comment only\n")))
+        assertEquals(listOf("no-rule"), violations.map { it.check })
+        assertEquals(null, violations.single().ruleId)
+    }
+
+    @Test
+    fun `bom file with no rule reports both bom and no-rule checks`() {
+        val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+        val content = bom + "// no rule\n".toByteArray(Charsets.UTF_8)
+        val violations = YaraRuleLinter.lint(listOf(YaraRuleFile("dex/bom_empty.yar", content)))
+        assertEquals(listOf("bom", "no-rule"), violations.map { it.check })
+        assertTrue(violations.all { it.ruleId == null })
+    }
+
+    @Test
+    fun `lintDirectory returns 1 on empty directory`(@TempDir tempDir: Path) {
+        val outBuf = ByteArrayOutputStream()
+        val errBuf = ByteArrayOutputStream()
+        val rc = YaraRuleLinterMain.lintDirectory(
+            tempDir,
+            PrintStream(outBuf, true, Charsets.UTF_8),
+            PrintStream(errBuf, true, Charsets.UTF_8)
+        )
+        val errOutput = errBuf.toString(Charsets.UTF_8)
+        assertEquals(1, rc)
+        assertTrue(errOutput.contains("No .yar or .yara files found in"), "Expected empty dir message in stderr: $errOutput")
     }
 }

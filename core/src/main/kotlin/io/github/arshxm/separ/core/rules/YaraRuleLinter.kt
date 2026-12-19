@@ -63,11 +63,15 @@ object YaraRuleLinter {
         "publicly known"
     )
 
+    val ALLOWED_SEVERITIES = setOf("info", "suspicious", "malicious")
+    val ALLOWED_CONFIDENCES = setOf("low", "medium", "high")
+
     const val MAX_TITLE_LENGTH = 60
     const val SUSPICIOUS_ENDING = "This is a reason to look, not a conclusion."
     const val RESERVED_RULE_ID = "separ_sentinel"
+    const val RULE_MODIFIER_MESSAGE = "private/global rules are not supported in Separ rule bundles"
 
-    private val ruleHeaderRegex = Regex("^\\s*rule\\s+(\\w+)")
+    private val ruleHeaderRegex = Regex("^\\s*((?:(?:private|global)\\s+)*)rule\\s+(\\w+)")
     private val metaStartRegex = Regex("^\\s*meta\\s*:\\s*(?://.*)?$")
     private val metaEndRegex = Regex("^\\s*(?:strings|condition)\\s*:")
     private val closingBraceRegex = Regex("^\\s*}\\s*(?://.*)?$")
@@ -78,8 +82,15 @@ object YaraRuleLinter {
         data class NonString(val raw: String) : MetaValue
     }
 
+    private data class RuleHeader(
+        val lineIndex: Int,
+        val id: String,
+        val hasModifier: Boolean
+    )
+
     private data class ParsedRule(
         val id: String,
+        val hasModifier: Boolean,
         val meta: Map<String, MetaValue>
     )
 
@@ -111,7 +122,30 @@ object YaraRuleLinter {
                 .replace('\r', '\n')
 
             val rules = parseRules(text)
+            if (rules.isEmpty()) {
+                violations.add(
+                    YaraLintViolation(
+                        file = path,
+                        ruleId = null,
+                        check = "no-rule",
+                        message = "File contains no YARA rule"
+                    )
+                )
+                continue
+            }
+
             for (rule in rules) {
+                if (rule.hasModifier) {
+                    violations.add(
+                        YaraLintViolation(
+                            file = path,
+                            ruleId = rule.id,
+                            check = "rule-modifier",
+                            message = RULE_MODIFIER_MESSAGE
+                        )
+                    )
+                }
+
                 val firstSeen = seenRuleIds.putIfAbsent(rule.id, path)
                 if (firstSeen != null) {
                     violations.add(
@@ -168,6 +202,23 @@ object YaraRuleLinter {
                     }
                 }
 
+                checkAllowedMetaValue(
+                    violations = violations,
+                    path = path,
+                    rule = rule,
+                    key = "severity",
+                    allowed = ALLOWED_SEVERITIES,
+                    checkName = "severity-value"
+                )
+                checkAllowedMetaValue(
+                    violations = violations,
+                    path = path,
+                    rule = rule,
+                    key = "confidence",
+                    allowed = ALLOWED_CONFIDENCES,
+                    checkName = "confidence-value"
+                )
+
                 val title = (rule.meta["title"] as? MetaValue.StringValue)?.value
                 val explanation = (rule.meta["explanation"] as? MetaValue.StringValue)?.value
                 val severity = (rule.meta["severity"] as? MetaValue.StringValue)?.value
@@ -223,6 +274,44 @@ object YaraRuleLinter {
         )
     }
 
+    private fun checkAllowedMetaValue(
+        violations: MutableList<YaraLintViolation>,
+        path: String,
+        rule: ParsedRule,
+        key: String,
+        allowed: Set<String>,
+        checkName: String
+    ) {
+        when (val entry = rule.meta[key]) {
+            null -> return
+            is MetaValue.StringValue -> {
+                if (entry.value.isBlank()) return
+                val normalized = entry.value.trim().lowercase()
+                if (normalized !in allowed) {
+                    violations.add(
+                        YaraLintViolation(
+                            file = path,
+                            ruleId = rule.id,
+                            check = checkName,
+                            message = "Rule '${rule.id}' has invalid $key value '${entry.value}' (allowed: ${allowed.joinToString(", ")})"
+                        )
+                    )
+                }
+            }
+            is MetaValue.NonString -> {
+                if (entry.raw.isBlank()) return
+                violations.add(
+                    YaraLintViolation(
+                        file = path,
+                        ruleId = rule.id,
+                        check = checkName,
+                        message = "Rule '${rule.id}' has non-string $key value '${entry.raw}' (must be a quoted string: ${allowed.joinToString(", ")})"
+                    )
+                )
+            }
+        }
+    }
+
     private fun hasUtf8Bom(bytes: ByteArray): Boolean {
         return bytes.size >= 3 &&
             (bytes[0].toInt() and 0xFF) == 0xEF &&
@@ -232,20 +321,28 @@ object YaraRuleLinter {
 
     private fun parseRules(text: String): List<ParsedRule> {
         val lines = text.split('\n')
-        val ruleStarts = mutableListOf<Pair<Int, String>>()
+        val ruleStarts = mutableListOf<RuleHeader>()
         for ((index, line) in lines.withIndex()) {
             val match = ruleHeaderRegex.find(line)
             if (match != null) {
-                ruleStarts.add(index to match.groupValues[1])
+                val modifiers = match.groupValues[1].trim()
+                val ruleId = match.groupValues[2]
+                ruleStarts.add(
+                    RuleHeader(
+                        lineIndex = index,
+                        id = ruleId,
+                        hasModifier = modifiers.isNotEmpty()
+                    )
+                )
             }
         }
 
         val parsed = mutableListOf<ParsedRule>()
         for (i in ruleStarts.indices) {
-            val (startIdx, ruleId) = ruleStarts[i]
-            val endIdx = if (i + 1 < ruleStarts.size) ruleStarts[i + 1].first else lines.size
-            val meta = parseMetaSection(lines.subList(startIdx + 1, endIdx))
-            parsed.add(ParsedRule(id = ruleId, meta = meta))
+            val header = ruleStarts[i]
+            val endIdx = if (i + 1 < ruleStarts.size) ruleStarts[i + 1].lineIndex else lines.size
+            val meta = parseMetaSection(lines.subList(header.lineIndex + 1, endIdx))
+            parsed.add(ParsedRule(id = header.id, hasModifier = header.hasModifier, meta = meta))
         }
         return parsed
     }

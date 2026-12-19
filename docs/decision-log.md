@@ -1375,6 +1375,15 @@ The following items remain unverified engineering proposals or platform limits p
 - Implemented: `YaraRuleLinter`, `YaraRuleLinterMain`, task `lintYaraRules`, tests (`YaraRuleLinterTest`: 13 tests; full suite: 194 tests across 20 suites, 0 failures).
 - Not decided: how CI installs `yr` 1.23.0, workflow layout, severity/confidence value validation, one-rule-per-file check, replacing placeholder hashes, performance and false-positive CI checks, YAML rule validation.
 
+### Addendum (2026-12-19)
+- Reviewer recommendation (not a decision): hardened `YaraRuleLinter` and `YaraRuleLinterMain` with:
+  - `severity-value` and `confidence-value` checks (trim, case-insensitive; allowed `severity`: `info`, `suspicious`, `malicious`; allowed `confidence`: `low`, `medium`, `high`; non-string or disallowed present values are violations; missing/blank keys stay with `required-meta`).
+  - Rule header regex extended for leading `private`/`global` modifiers (any number, any order) so `unique-id` and `reserved-id` apply to them; added additive `rule-modifier` violation (`"private/global rules are not supported in Separ rule bundles"`).
+  - `no-rule` violation for files that parse to zero rules (reports both `bom` and `no-rule` when a BOM is present with no rule).
+  - `YaraRuleLinterMain.lintDirectory` prints sanitized `"No .yar or .yara files found in <dir>"` and returns `1` when the directory exists but contains zero `.yar`/`.yara` files.
+- Verified (`Observed (agent-run, 2026-12-19)`): `YaraRuleLinterTest` has 22 tests (full suite: 203 tests across 20 suites, 0 failures, 0 errors, 0 skipped); `lintYaraRules` exited `0` (`3 file(s) checked, 0 violations.`); `checkForbiddenFiles` exited `0` (`133 files checked, 12 in spike/.`); negative checks against a bad temp fixture (`private rule` + `severity = "suspicous"`) and an empty temp directory each exited `1`.
+- Still not covered / open: YARA syntax (`yr check` in future CI), one-rule-per-file check, placeholder hash detection, reference URL check, performance and false-positive checks, YAML rule `author` validation, how CI installs `yr` 1.23.0, and GitHub Actions workflow layout.
+
 
 
 
