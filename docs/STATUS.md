@@ -7,12 +7,17 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Docs: PR and issue templates added (2026-12-13)**
-- **Next Step:** **Rule-validation CI (approach to be decided), 10-20 seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
+- **Current Step:** **Docs: ADR 0019 rule-validation CI approach recorded (2026-12-13)**
+- **Next Step:** **2-3 seed YARA rules (content from developer), then linter and CI; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
 
 ---
 
 ## What Is Done
+
+### Docs: ADR 0019 rule-validation CI approach recorded (2026-12-13)
+- Recorded `ADR 0019: Rule-Validation CI Approach` (`Status: Accepted (approach) / Open (details)`) in `docs/decision-log.md`.
+- Decisions recorded: validate YARA rules with both `yr check` (pinned `yr` 1.23.0) and a Kotlin linter in `:core` (next to `RuleLintTest`, with a Gradle task and tests), built after 2-3 seed rules; open details remain how CI installs `yr`, workflow layout, `1.23.0` vs crate `1.25.0` sufficiency, performance/false-positive checks, and YAML rule validation.
+- No code changed; Gradle suite unchanged at **181 tests passing across 19 test suites with 0 failures, 0 errors, and 0 skipped** (not re-run, docs-only).
 
 ### Docs: PR and issue templates added (2026-12-13)
 - Added `.github/PULL_REQUEST_TEMPLATE.md` and `.github/ISSUE_TEMPLATE/` (`rule_request.md`, `false_positive.md`, `bug_report.md`).
@@ -346,4 +351,4 @@ Before making the repository public or publishing to a public remote, complete e
 1. Ensure the JDK 17 environment is active (`java -version`).
 2. Run `./gradlew test` to verify all 181 existing tests pass cleanly.
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
-4. M2 in progress; next: Rule-validation CI (approach to be decided), 10-20 seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration.
+4. M2 in progress; next: 2-3 seed YARA rules (content from developer), then linter and CI; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration.

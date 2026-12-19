@@ -1356,6 +1356,20 @@ The following items remain unverified engineering proposals or platform limits p
 - Still open: whether the notice ships inside the CLI jar (`copyRules` packages `rules/yaml/` only), an in-app notices screen, the `author` meta requirement for contributions, attribution display, legal review.
 - Decided by developer, 2026-12-13: contributed rules must carry an `author` field (YARA `meta`). Not decided: author display in output (separate ADR before M4), YAML schema `author` support, CI enforcement.
 
+---
+
+## ADR 0019: Rule-Validation CI Approach
+- **Date:** 2026-12-13
+- **Status:** Accepted (approach) / Open (details)
+- **Decided by developer, 2026-12-13:**
+  1. CI validates YARA rules with both `yr check` (syntax) and a custom linter (metadata and policy).
+  2. The linter lives in Kotlin in `:core` with a Gradle task and tests, next to `RuleLintTest`, not in a standalone script.
+  3. Order: write 2 or 3 seed rules first, then the linter and CI, tested against those rules plus a deliberately bad fixture.
+  4. CI pins `yr` 1.23.0, the only probed version (ADR 0017).
+- **Linter checks (from existing decisions, not new ones):** `author`, `title` and `explanation` present (ADR 0018, ADR 0017 Decision 2); title under 60 characters and no forbidden words, and suspicious rules ending with "This is a reason to look, not a conclusion." (mirrors `RuleLintTest`); globally unique rule identifiers; no UTF-8 BOM; reserved identifier `separ_sentinel` rejected (ADR 0017).
+- **Open (not decided):** how CI installs the pinned `yr`; GitHub Actions workflow layout; whether `yr` 1.23.0 syntax checking is sufficient for rules the Android bridge compiles with crate 1.25.0 (unverified); performance and false-positive checks from Context.md section 6 (not part of this step); YAML rule validation (YAML `author` support is still undecided).
+- **Consequences:** no code changed; ADR 0019 is the record.
+
 
 
 
