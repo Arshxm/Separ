@@ -7,12 +7,17 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Seed YARA rules drafted (3 generic rules, placeholder hashes) (2026-12-13)**
-- **Next Step:** **Developer review of rule text; then Kotlin linter + yr check CI (ADR 0019); then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
+- **Current Step:** **Docs/config: .gitattributes eol=lf for YARA rule files (2026-12-13)**
+- **Next Step:** **Kotlin YARA rule linter in :core with Gradle task and tests, then yr check CI workflow (ADR 0019); real sample hashes for seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
 
 ---
 
 ## What Is Done
+
+### Docs/config: .gitattributes eol=lf for YARA rule files (2026-12-13)
+- Added `*.yar text eol=lf` and `*.yara text eol=lf` directly after `*.md text eol=lf` in `.gitattributes` so YARA rule files stay LF on Windows checkouts.
+- The three committed `.yar` blobs under `rules/yara/dex/` were already LF (`i/lf w/lf`) and are unchanged (`attr/text eol=lf`, `git add --dry-run` silent).
+- No code changed; Gradle suite unchanged at **181 tests passing across 19 test suites with 0 failures, 0 errors, and 0 skipped** (not re-run).
 
 ### Seed YARA rules drafted (3 generic rules, placeholder hashes) (2026-12-13)
 - Added 3 generic DEX rules under `rules/yara/dex/`: `Android_Loads_Code_At_Runtime` (`android_loads_code_at_runtime.yar`), `Android_Loads_Dex_From_Memory` (`android_loads_dex_from_memory.yar`), and `Android_Runs_Shell_Commands` (`android_runs_shell_commands.yar`).
@@ -357,4 +362,4 @@ Before making the repository public or publishing to a public remote, complete e
 1. Ensure the JDK 17 environment is active (`java -version`).
 2. Run `./gradlew test` to verify all 181 existing tests pass cleanly.
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
-4. M2 in progress; next: Developer review of rule text; then Kotlin linter + yr check CI (ADR 0019); then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration.
+4. M2 in progress; next: Kotlin YARA rule linter in :core with Gradle task and tests, then yr check CI workflow (ADR 0019); real sample hashes for seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration.

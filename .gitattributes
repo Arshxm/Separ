@@ -4,5 +4,7 @@
 *.kt text eol=lf
 *.kts text eol=lf
 *.md text eol=lf
+*.yar text eol=lf
+*.yara text eol=lf
 gradlew text eol=lf
 *.bat text eol=crlf
