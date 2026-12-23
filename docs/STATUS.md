@@ -7,12 +7,23 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Linter hardening (2026-12-19)**
-- **Next Step:** **yr check CI workflow (needs developer approval of how CI installs yr 1.23.0), real sample hashes for seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
+- **Current Step:** **yr check CI workflow (2026-12-19)**
+- **Next Step:** **Observe the first Actions run, real sample hashes for seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
 
 ---
 
 ## What Is Done
+
+### yr check CI workflow (2026-12-19)
+- Added `.github/workflows/rules.yml` (UTF-8 no BOM, LF endings; `name: rule-validation`; `permissions: contents: read`; `ubuntu-24.04`; `timeout-minutes: 15`; triggers `pull_request`, `push` to `main`, `workflow_dispatch`; `actions/checkout@v4` and `actions/setup-java@v4` by major tag, not SHA-pinned).
+- Downloads pinned `yara-x-v1.23.0-x86_64-unknown-linux-gnu.tar.gz`, verifies SHA-256 `da0c17f23fc743dcd44ad6d3135c906a4c0d197685b661c4cdc923c2f8967a64` via `sha256sum -c -`, extracts `yr`, asserts `yr --version` equals `yara-x-cli 1.23.0`, loops `yr check` over all `*.yar`/`*.yara` files under `rules/yara` (fails if none found), and runs `sh ./gradlew :core:lintYaraRules`. No secrets, cache, artifacts, `./gradlew test`, `cargo`, Android build, or `yr scan`.
+- Verification (`Observed (agent-run, 2026-12-19)`):
+  - Tarball SHA-256 matched (`DA0C17F23FC743DCD44AD6D3135C906A4C0D197685B661C4CDC923C2F8967A64`, `MATCH=True`); `tar -tzf` listed single entry `yr`; temp dir removed.
+  - Local `yr --version` printed `yara-x-cli 1.23.0` (exit `0`). `yr check rules\yara` printed nothing and exited `0`; a temp parent dir with a broken rule in a subdirectory also printed nothing and exited `0`, while `yr check` on the subdirectory directly exited `1` (`error[E001]`), confirming `yr check` does not recurse. Single-file `yr check rules\yara\dex\android_loads_code_at_runtime.yar` printed `[ PASS ]` (exit `0`).
+  - `git ls-files -s gradlew` reported mode `100644` (not executable), so the workflow calls `sh ./gradlew`.
+  - `.gitattributes` covers `*.yaml`, not `*.yml` (not edited).
+  - Workflow YAML parsed cleanly via Python PyYAML; it has **not** been run on GitHub.
+- Gradle test suite unchanged at **203 tests passing across 20 test suites with 0 failures, 0 errors, and 0 skipped** (not re-run; docs/config-only step).
 
 ### Linter hardening (2026-12-19)
 - Hardened `YaraRuleLinter` and `YaraRuleLinterMain` (reviewer recommendation, not a decision; see ADR 0019 Addendum 2026-12-19):

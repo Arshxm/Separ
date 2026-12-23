@@ -1384,6 +1384,16 @@ The following items remain unverified engineering proposals or platform limits p
 - Verified (`Observed (agent-run, 2026-12-19)`): `YaraRuleLinterTest` has 22 tests (full suite: 203 tests across 20 suites, 0 failures, 0 errors, 0 skipped); `lintYaraRules` exited `0` (`3 file(s) checked, 0 violations.`); `checkForbiddenFiles` exited `0` (`133 files checked, 12 in spike/.`); negative checks against a bad temp fixture (`private rule` + `severity = "suspicous"`) and an empty temp directory each exited `1`.
 - Still not covered / open: YARA syntax (`yr check` in future CI), one-rule-per-file check, placeholder hash detection, reference URL check, performance and false-positive checks, YAML rule `author` validation, how CI installs `yr` 1.23.0, and GitHub Actions workflow layout.
 
+### Addendum (2026-12-19, CI install)
+- Decided by developer, 2026-12-19: CI installs yr by downloading the official release asset https://github.com/VirusTotal/yara-x/releases/download/v1.23.0/yara-x-v1.23.0-x86_64-unknown-linux-gnu.tar.gz and verifying SHA-256 da0c17f23fc743dcd44ad6d3135c906a4c0d197685b661c4cdc923c2f8967a64 (digest copied by the developer from the GitHub release page; upstream publishes no checksum file).
+- Reviewer recommendation (not a decision), `.github/workflows/rules.yml`:
+  - `ubuntu-24.04` pinned runner (`timeout-minutes: 15`), `permissions: contents: read`, triggers `pull_request`, `push` to `main`, and `workflow_dispatch`.
+  - Actions referenced by major version tags (`actions/checkout@v4`, `actions/setup-java@v4` with Temurin JDK 17); SHA-pinning of actions is not done.
+  - Exact `yr --version` assertion (`yara-x-cli 1.23.0`), explicit `find` loop for `yr check` (since `yr check` does not recurse into subdirectories), and `sh ./gradlew :core:lintYaraRules` (since `gradlew` is tracked as mode `100644`).
+  - No secrets, no cache, no artifacts, no `./gradlew test`, no `cargo`, no Android build, and no `yr scan`.
+- Verified (`Observed (agent-run, 2026-12-19)`): downloaded Linux tarball SHA-256 matched (`DA0C17F23FC743DCD44AD6D3135C906A4C0D197685B661C4CDC923C2F8967A64`), `tar -tzf` listed a single entry `yr`, local `yr --version` printed `yara-x-cli 1.23.0`, `yr check` silently exited `0` on parent directories without checking subdirectories while failing (`exit 1`) when pointed directly at a subdirectory containing a syntax error, `git ls-files -s gradlew` returned `100644`, and `.github/workflows/rules.yml` parsed with Python PyYAML (UTF-8 no BOM, LF endings). The workflow has not been run on GitHub.
+- Still open: first real Actions run not yet observed, whether `yr` 1.23.0 syntax checking suffices for crate 1.25.0 rules (unverified), performance/false-positive CI checks, YAML rule validation, SHA-pinning of actions, and branch protection / required checks.
+
 
 
 

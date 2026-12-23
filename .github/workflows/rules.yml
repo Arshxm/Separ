@@ -1,0 +1,69 @@
+name: rule-validation
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  YR_VERSION: "1.23.0"
+  YR_SHA256: "da0c17f23fc743dcd44ad6d3135c906a4c0d197685b661c4cdc923c2f8967a64"
+
+jobs:
+  validate-rules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download and verify yr
+        run: |
+          archive="yara-x-v${YR_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          url="https://github.com/VirusTotal/yara-x/releases/download/v${YR_VERSION}/${archive}"
+          curl -fsSL -o "${RUNNER_TEMP}/${archive}" "${url}"
+          echo "${YR_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/yr-bin"
+          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}/yr-bin" yr
+          chmod +x "${RUNNER_TEMP}/yr-bin/yr"
+          echo "${RUNNER_TEMP}/yr-bin" >> "${GITHUB_PATH}"
+
+      - name: Verify yr version
+        run: |
+          actual="$(yr --version)"
+          expected="yara-x-cli ${YR_VERSION}"
+          echo "yr --version: ${actual}"
+          if [ "${actual}" != "${expected}" ]; then
+            echo "Expected '${expected}', got '${actual}'" >&2
+            exit 1
+          fi
+
+      - name: Run yr check on YARA rules
+        run: |
+          mapfile -d '' files < <(find rules/yara -type f \( -name '*.yar' -o -name '*.yara' \) -print0 | sort -z)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No .yar or .yara files found under rules/yara" >&2
+            exit 1
+          fi
+          failed=0
+          for f in "${files[@]}"; do
+            if ! yr check "${f}"; then
+              failed=1
+            fi
+          done
+          echo "Checked ${#files[@]} YARA rule file(s)."
+          exit "${failed}"
+
+      - name: Run Kotlin YARA rule linter
+        run: sh ./gradlew :core:lintYaraRules
