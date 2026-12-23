@@ -7,12 +7,21 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **yr check CI workflow (2026-12-19)**
-- **Next Step:** **Observe the first Actions run, real sample hashes for seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
+- **Current Step:** **Seed rule revision (2026-12-23)**
+- **Next Step:** **Observe the first Actions run (blocked by a GitHub billing issue, workflow still never run), real sample hashes for seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
 
 ---
 
 ## What Is Done
+
+### Seed rule revision (2026-12-23)
+- Revised `rules/yara/dex/android_runs_shell_commands.yar` (reviewer recommendation, not a decision; kept rule ID `Android_Runs_Shell_Commands`, `author = "Arshxm"`, labeled placeholder `hash`, `severity = "info"`, `confidence = "low"`, `reference = "https://attack.mitre.org/techniques/T1623/"`, and `uint32(0) == 0x0A786564 and $rt and $exec`): rewrote `title` (`"References Runtime and exec strings"`, 35 chars), `description`, and `explanation` so the rule claims only matching DEX magic plus `"Ljava/lang/Runtime;"` and `"exec"`, noting matching both strings does not prove a call occurs and many legitimate apps run commands.
+- Verification (`Observed (agent-run, 2026-12-23)`):
+  - `yr --version` printed `yara-x-cli 1.23.0`; upstream `v1.23.0` `dex.md` verified (`dex.contains_method` searches method names without binding a class); `https://attack.mitre.org/techniques/T1623/` fetched (`Command and Scripting Interpreter`, mentions Java's `Runtime` package on Android).
+  - `yr check rules\yara\dex\android_runs_shell_commands.yar` returned `[ PASS ]` (exit `0`); `.\gradlew.bat lintYaraRules checkForbiddenFiles` exited `0` (`3 file(s) checked, 0 violations.`; `134 files checked, 12 in spike/.`).
+  - Synthetic `yr scan` in temp dir (removed afterwards): repo rule returned 0 matches on non-DEX byte fixtures (`uint32(0) == 0x0A786564` excludes non-DEX bytes); temp copy without the magic condition matched `"Ljava/lang/Runtime; exec"` (`both.bin`) and skipped `"exec"` (`exec_only.bin`). Proves string logic only, not detection quality.
+- Still open: real sample hashes, no corpus or false-positive testing, and the other two seed rules remain untested on any APK.
+- Gradle test suite unchanged at **203 tests passing across 20 test suites with 0 failures, 0 errors, and 0 skipped** (not re-run).
 
 ### yr check CI workflow (2026-12-19)
 - Added `.github/workflows/rules.yml` (UTF-8 no BOM, LF endings; `name: rule-validation`; `permissions: contents: read`; `ubuntu-24.04`; `timeout-minutes: 15`; triggers `pull_request`, `push` to `main`, `workflow_dispatch`; `actions/checkout@v4` and `actions/setup-java@v4` by major tag, not SHA-pinned).

@@ -1394,6 +1394,15 @@ The following items remain unverified engineering proposals or platform limits p
 - Verified (`Observed (agent-run, 2026-12-19)`): downloaded Linux tarball SHA-256 matched (`DA0C17F23FC743DCD44AD6D3135C906A4C0D197685B661C4CDC923C2F8967A64`), `tar -tzf` listed a single entry `yr`, local `yr --version` printed `yara-x-cli 1.23.0`, `yr check` silently exited `0` on parent directories without checking subdirectories while failing (`exit 1`) when pointed directly at a subdirectory containing a syntax error, `git ls-files -s gradlew` returned `100644`, and `.github/workflows/rules.yml` parsed with Python PyYAML (UTF-8 no BOM, LF endings). The workflow has not been run on GitHub.
 - Still open: first real Actions run not yet observed, whether `yr` 1.23.0 syntax checking suffices for crate 1.25.0 rules (unverified), performance/false-positive CI checks, YAML rule validation, SHA-pinning of actions, and branch protection / required checks.
 
+### Addendum (2026-12-23, seed rule revision)
+- Reviewer recommendation (not a decision): revised `rules/yara/dex/android_runs_shell_commands.yar` (keeping filename and rule ID `Android_Runs_Shell_Commands`, `author = "Arshxm"`, labeled placeholder `hash`, `severity = "info"`, `confidence = "low"`, `reference = "https://attack.mitre.org/techniques/T1623/"`, and `uint32(0) == 0x0A786564 and $rt and $exec`) so `title`, `description`, and `explanation` claim only matching DEX magic together with the `"Ljava/lang/Runtime;"` and `"exec"` strings rather than proving a call occurs or that shell commands run.
+- Observations (`Observed (agent-run, 2026-12-23)`):
+  - `yr --version` printed `yara-x-cli 1.23.0`. Upstream `v1.23.0` `dex.md` documents examples `dex.contains_string("Landroid/content/ComponentName;")` and `dex.contains_method("<init>")` (no formal parameter signature or class binding on `contains_method`), so the rule keeps the byte-string + DEX-magic condition.
+  - Fetched `https://attack.mitre.org/techniques/T1623/`: technique `Command and Scripting Interpreter` (mentions Java's `Runtime` package on Android), confirming the reference URL.
+  - `yr check rules\yara\dex\android_runs_shell_commands.yar` returned `[ PASS ]` (exit `0`); `.\gradlew.bat lintYaraRules checkForbiddenFiles` exited `0` (`3 file(s) checked, 0 violations.`; `134 files checked, 12 in spike/.`).
+  - Synthetic `yr scan` check (temp dir outside repo, removed afterwards): repo rule did not match plain non-DEX byte fixtures (`both.bin`, `exec_only.bin`) because of `uint32(0) == 0x0A786564`; a temp rule copy without the magic condition matched `both.bin` (`"Ljava/lang/Runtime; exec"`) and did not match `exec_only.bin` (`"exec"`). Proves string logic only, not real DEX or detection quality.
+- Still open: real sample hashes, no corpus or false-positive testing, and the other two seed rules remain untested on any APK.
+
 
 
 
