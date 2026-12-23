@@ -7,12 +7,19 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Seed rule revision (2026-12-23)**
-- **Next Step:** **Observe the first Actions run (blocked by a GitHub billing issue, workflow still never run), real sample hashes for seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
+- **Current Step:** **Seed rule placeholder hashes dropped (2026-12-23)**
+- **Next Step:** **Observe the first Actions run (blocked by a GitHub billing issue, workflow still never run), real sample hashes when the Android app is ready; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
 
 ---
 
 ## What Is Done
+
+### Seed rule placeholder hashes dropped (2026-12-23)
+- Removed the placeholder `hash = "..."` line (and its trailing comment) from all 3 seed rules under `rules/yara/dex/` (`android_loads_code_at_runtime.yar`, `android_loads_dex_from_memory.yar`, `android_runs_shell_commands.yar`) per developer decision (2026-12-23); no other lines changed.
+- Verification (`Observed (agent-run, 2026-12-23)`): `YaraRuleLinter.REQUIRED_META_KEYS` does not include `"hash"`; `yr check` returned `[ PASS ]` on each of the 3 files (`exit 0`); `.\gradlew.bat lintYaraRules checkForbiddenFiles` exited `0` (`3 file(s) checked, 0 violations.`; `134 files checked, 12 in spike/.`).
+- Open doc inconsistencies (not edited): `Context.md` (`104`, `114`), `CONTRIBUTING.md` (`11`), `.github/PULL_REQUEST_TEMPLATE.md` (`15`), `.github/ISSUE_TEMPLATE/rule_request.md` (`12`, `14`), and earlier entries in `docs/decision-log.md` and `docs/STATUS.md` still mention `hash` as required or note placeholder hashes.
+- Still open: real sample hashes when the Android app is ready, no corpus or false-positive testing, and the true-positive CI check (`Context.md` section 6) has no hashes yet.
+- Gradle test suite unchanged at **203 tests passing across 20 test suites with 0 failures, 0 errors, and 0 skipped** (not re-run).
 
 ### Seed rule revision (2026-12-23)
 - Revised `rules/yara/dex/android_runs_shell_commands.yar` (reviewer recommendation, not a decision; kept rule ID `Android_Runs_Shell_Commands`, `author = "Arshxm"`, labeled placeholder `hash`, `severity = "info"`, `confidence = "low"`, `reference = "https://attack.mitre.org/techniques/T1623/"`, and `uint32(0) == 0x0A786564 and $rt and $exec`): rewrote `title` (`"References Runtime and exec strings"`, 35 chars), `description`, and `explanation` so the rule claims only matching DEX magic plus `"Ljava/lang/Runtime;"` and `"exec"`, noting matching both strings does not prove a call occurs and many legitimate apps run commands.

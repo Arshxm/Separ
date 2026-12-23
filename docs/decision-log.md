@@ -1403,6 +1403,15 @@ The following items remain unverified engineering proposals or platform limits p
   - Synthetic `yr scan` check (temp dir outside repo, removed afterwards): repo rule did not match plain non-DEX byte fixtures (`both.bin`, `exec_only.bin`) because of `uint32(0) == 0x0A786564`; a temp rule copy without the magic condition matched `both.bin` (`"Ljava/lang/Runtime; exec"`) and did not match `exec_only.bin` (`"exec"`). Proves string logic only, not real DEX or detection quality.
 - Still open: real sample hashes, no corpus or false-positive testing, and the other two seed rules remain untested on any APK.
 
+### Addendum (2026-12-23, placeholder hashes dropped)
+- Decided by developer, 2026-12-23: drop the placeholder `hash` lines from the 3 seed rules now; real sample hashes are added later, when the Android app is in a ready state.
+- Verified (`Observed (agent-run, 2026-12-23)`): `YaraRuleLinter.REQUIRED_META_KEYS` does not contain `"hash"`. Removed the `hash = "..."` line (with trailing placeholder comment) from all 3 files under `rules/yara/dex/`; `yr check` returned `[ PASS ]` on all 3 (`exit 0`), and `.\gradlew.bat lintYaraRules checkForbiddenFiles` exited `0` (`3 file(s) checked, 0 violations.`; `134 files checked, 12 in spike/.`).
+- Open documentation inconsistencies (reported, not edited):
+  - `Context.md` (`104`, `114`) still lists `hash` as a required YARA `meta` field (`150`, `155`, `160` reference contributor/rule-request hashes), and `CONTRIBUTING.md` (`11`) points to `Context.md` section 5.
+  - `.github/PULL_REQUEST_TEMPLATE.md` (`15`) and `.github/ISSUE_TEMPLATE/rule_request.md` (`12`, `14`) reference sample hashes.
+  - Historical entries in `docs/decision-log.md` (`883`, `960`, `1376`, `1385`, `1398`) and `docs/STATUS.md` (`11`, `18`, `45`, `72`, `100`, `102`, `443`) reference `hash` as required in `Context.md` section 5 or mention placeholder hashes on the 3 seed rules.
+- Still open: real sample hashes (when the Android app is ready), no corpus or false-positive testing, and the true-positive CI check from `Context.md` section 6 has no hashes to use yet.
+
 
 
 
