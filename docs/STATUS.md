@@ -7,12 +7,18 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **unscannedEntries finding and SyntheticYaraFindings sanitization (2026-12-26)**
-- **Next Step:** **Observe the first Actions run (blocked by a GitHub billing issue), real sample hashes when the Android app is ready; then before M4: offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
+- **Current Step:** **Offset-convention note (2026-12-26)**
+- **Next Step:** **Observe the first Actions run (blocked by a GitHub billing issue), real sample hashes when the Android app is ready; then before M4: author-display ADR (include YAML `author` schema support), app/ package migration**
 
 ---
 
 ## What Is Done
+
+### Offset-convention note (2026-12-26)
+- Docs-only note in `docs/decision-log.md` (`Implementation notes (ADR 0017): YARA match offset convention and M4 evidence-viewer notes (2026-12-26)`, labeled `Reviewer recommendation (not a decision)`, keeping ADR 0017 `Status: Proposed` and sections 6.6/6.7 unchanged):
+  - Verified from `ScanPipeline.buildYaraEntries`, `ManifestTextFormatter.format`, `YaraFindingMapper.formatStringsEvidence`, and `cli/Main.kt` (`--dump-manifest`) that `Source.YARA` offsets on `AndroidManifest.xml` (`0x` uppercase hex in `Finding.evidence`) index the UTF-8 bytes of `ScanReport.synthesizedManifest` (LF line endings, reconstructed header comments)—not raw binary AXML and not byte-identical to CLI `--dump-manifest` stdout (`println` platform line ending, full-text `EvidenceSanitizer.sanitize`, `outStream` charset).
+  - Documented that `classes*.dex`, `lib/*/*.so`, and `assets/*` YARA offsets index extracted raw entry bytes, and recorded the two M4 evidence-viewer implications (index `synthesizedManifest` UTF-8 bytes for manifest matches; do not use sanitized `Finding.location` directly as an archive entry key).
+- No code changed; Gradle suite unchanged at **222 tests across 20 suites + 1 `yaraIntegrationTest` with 0 failures, 0 errors, and 0 skipped** (not re-run, docs-only).
 
 ### unscannedEntries finding and SyntheticYaraFindings sanitization (2026-12-26)
 - **Decided by developer, 2026-12-12 (Step 2e Part B item 4):** surface `unscannedEntries` as `Source.HEURISTIC`, `Severity.INFO`, `Confidence.MEDIUM`, with no JSON schema change (`ScanReport` / `Finding` JSON unchanged), sanitized entry names capped at `5`, and detection keyed on exception types / error codes rather than localized text.
@@ -522,4 +528,4 @@ Before making the repository public or publishing to a public remote, complete e
 1. Ensure the JDK 17 environment is active (`java -version`).
 2. Run `.\gradlew.bat test` to verify all 222 existing tests across 20 suites pass cleanly.
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
-4. M2 in progress; next: observe the first Actions run (workflow in `.github/workflows/rules.yml` exists, blocked by a GitHub billing issue), real sample hashes when the Android app is ready; then before M4: offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration.
+4. M2 in progress; next: observe the first Actions run (workflow in `.github/workflows/rules.yml` exists, blocked by a GitHub billing issue), real sample hashes when the Android app is ready; then before M4: author-display ADR (include YAML `author` schema support), app/ package migration.
