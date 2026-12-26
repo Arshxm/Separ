@@ -1,5 +1,6 @@
 package io.github.arshxm.separ.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -304,6 +305,7 @@ private fun SettingsScreen(
     onExpandTechnicalDetailsChange: (Boolean) -> Unit,
     onBack: () -> Unit
 ) {
+    BackHandler(onBack = onBack)
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {

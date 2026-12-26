@@ -70,7 +70,7 @@ val DarkSeparColorScheme = darkColorScheme(
     outline = DarkOutline,
     outlineVariant = DarkOutlineVariant,
     error = DarkMaliciousColor,
-    onError = DarkOnMaliciousContainer,
+    onError = DarkOnError,
     errorContainer = DarkMaliciousContainer,
     onErrorContainer = DarkOnMaliciousContainer
 )

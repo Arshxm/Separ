@@ -7,12 +7,28 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M4: Android App (In Progress)** *(M2's remaining external blockers—GitHub Actions billing and real sample hashes—stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M4 Step 2: Material 3 theme tokens and adaptive navigation shell (2026-12-26)**
-- **Next Step:** **M4 Step 3: Installed-app scan mode (PackageManager metadata + YAML rules + Report screen)**
+- **Current Step:** **M4 Step 3a: Installed-app scan plumbing and Step 2 polish (2026-12-26)**
+- **Next Step:** **M4 Step 3b: Installed-apps list UI, Report screen, and Finding detail sheet**
 
 ---
 
 ## What Is Done
+
+### M4 Step 3a: Installed-app scan plumbing and Step 2 polish (2026-12-26)
+- **Reviewer recommendation (not a decision):** completed Step 2 UI polish and implemented pure-Kotlin + thin-Android installed-app scan plumbing in `:app`:
+  - Step 2 polish: added `DarkOnError = Color(0xFF690005)` in `Color.kt` and wired `DarkSeparColorScheme.onError` in `Theme.kt`; added `BackHandler(onBack = onBack)` inside `SettingsScreen` in `SeparApp.kt`; added contrast-token assertion in `SeparThemeTokensTest.kt`.
+  - Declared `android.permission.QUERY_ALL_PACKAGES` in `app/src/main/AndroidManifest.xml` for installed-app triage scanning (offline/GitHub-only distribution per `DESIGN.md`).
+  - Added configuration-cache-safe `CopySeparRulesTask` in `app/build.gradle.kts` via `androidComponents` (`variant.sources.assets?.addGeneratedSourceDirectory`) copying root `rules/yaml/*.yaml` into `assets/rules/yaml/` inside the APK (single source of truth; no duplicate `.yaml` committed under `app/src/main/assets/`).
+  - Added `app/src/main/java/io/github/arshxm/separ/scan/`:
+    - `InstalledPackageMetadata.kt` and `InstalledPackageMapper.kt` (`toParsedManifest`, `toSignatureInfo` reusing `SignatureInspector.isDebugCert` with colon-separated uppercase SHA-256/SHA-1, `SignatureSchemeStatus.NOT_CHECKED` for v1–v4, `isVerified = false`, graceful empty/malformed cert handling).
+    - `AndroidInstalledAppProvider.kt` (thin API 31+ `PackageManager` extractor including launcher-activity lookup and `AssetManager` YAML loader via `YamlRuleLoader`) and `InstalledAppRuleRunner.kt` (evaluates `RuleEvaluator` and sorts via `FindingOrder`).
+  - Added `InstalledPackageMapperTest.kt` (5 pure JVM JUnit 4 tests covering manifest mapping, debug/release X.509 cert parsing, empty/malformed certs, and end-to-end `InstalledAppRuleRunner` against the 9 repo `rules/yaml/*.yaml` files).
+- Verification (`Observed (agent-run, 2026-12-26)`):
+  - `.\gradlew.bat :app:assembleDebug :app:compileDebugAndroidTestKotlin --rerun-tasks` passed.
+  - Zip inspection of `app/build/outputs/apk/debug/app-debug.apk` listed all 9 `assets/rules/yaml/*.yaml` entries.
+  - `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks` passed.
+  - `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks` ran `1` test (`0` skipped, `0` failures, `0` errors).
+- Automated Gradle test suite: **238 unit tests passing across 23 test suites (`:core`: 212 across 19 suites, `:cli`: 16 in `SeparCliTest`, `:app`: 10 across `CoreLinkageTest`, `SeparThemeTokensTest`, and `InstalledPackageMapperTest`) + 1 `yaraIntegrationTest` with 0 failures, 0 errors, and 0 skipped.**
 
 ### M4 Step 2: Material 3 theme tokens and adaptive navigation shell (2026-12-26)
 - **Reviewer recommendation (not a decision):** implemented Separ's Material 3 theme tokens and adaptive navigation shell in `:app` with zero new Gradle dependencies:
@@ -589,6 +605,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `.\gradlew.bat test` to verify all 232 existing unit tests across 22 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly.
+2. Run `.\gradlew.bat test` to verify all 238 existing unit tests across 23 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly.
 3. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017, ADR 0020).
-4. M4 Step 3 next: Installed-app scan mode (`PackageManager` metadata + YAML rules + Report screen); M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.
+4. M4 Step 3b next: Installed-apps list UI, Report screen, and Finding detail sheet; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.

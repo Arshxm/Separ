@@ -1,6 +1,40 @@
+import java.io.File
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+}
+
+abstract class CopySeparRulesTask : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val rulesInputDir: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val assetsOutputDir: DirectoryProperty
+
+    @TaskAction
+    fun copyRules() {
+        val srcDir = rulesInputDir.get().asFile
+        val outRoot = assetsOutputDir.get().asFile
+        val targetDir = File(outRoot, "rules/yaml")
+        targetDir.deleteRecursively()
+        targetDir.mkdirs()
+        val yamlFiles = srcDir
+            .listFiles { file -> file.isFile && (file.extension == "yaml" || file.extension == "yml") }
+            ?.sortedBy { it.name }
+            ?: emptyList()
+        for (file in yamlFiles) {
+            file.copyTo(File(targetDir, file.name), overwrite = true)
+        }
+    }
 }
 
 android {
@@ -32,6 +66,20 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+}
+
+val sourceYamlRulesDir = rootProject.layout.projectDirectory.dir("rules/yaml")
+androidComponents {
+    onVariants { variant ->
+        val taskName = "copy${variant.name.replaceFirstChar { it.uppercase() }}YamlRulesAssets"
+        val copyTask = tasks.register<CopySeparRulesTask>(taskName) {
+            rulesInputDir.set(sourceYamlRulesDir)
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            copyTask,
+            CopySeparRulesTask::assetsOutputDir
+        )
     }
 }
 

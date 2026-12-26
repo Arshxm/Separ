@@ -1,5 +1,6 @@
 package io.github.arshxm.separ.ui.theme
 
+import androidx.compose.ui.graphics.Color
 import io.github.arshxm.separ.ui.SeparDestination
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -69,5 +70,10 @@ class SeparThemeTokensTest {
             listOf("Scan", "Reports", "Rules"),
             SeparDestination.entries.map { it.label }
         )
+    }
+
+    @Test
+    fun `DarkSeparColorScheme onError matches dark M3 contrast token`() {
+        assertEquals(Color(0xFF690005), DarkSeparColorScheme.onError)
     }
 }
