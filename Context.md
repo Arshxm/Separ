@@ -101,13 +101,15 @@ Known limitation: packers and encrypted loaders defeat stage-1 string rules. Fut
 
 ## 5. Rule formats
 
-**YARA** (community-contributed): required `meta` fields: `author`, `date`, `description`, `reference`, `severity`, `confidence`; optional: `hash` (sample SHA-256s, added when available; the planned true-positive CI check in section 6 will need them once it exists), `family`.
+**YARA** (community-contributed): required `meta` fields: `author`, `title`, `explanation`, `severity`, `confidence`, `date`, `description`, `reference`; optional: `hash` (sample SHA-256s, added when available; the planned true-positive CI check in section 6 will need them once it exists), `family`.
 
 ```yara
 rule Android_Example_Loader
 {
     meta:
         author = "..."
+        title = "Loads code at runtime"
+        explanation = "This file references DexClassLoader, which lets an app load code at runtime. Many legitimate apps do this, and some loaders use it to hide a second stage. This is a reason to look, not a conclusion."
         date = "YYYY-MM-DD"
         description = "..."
         reference = "..."

@@ -268,8 +268,8 @@ class SeparCliTest {
         val yaraReport = SeparJson.compact.decodeFromString<ScanReport>(yaraJsonResult.stdout.trim())
         val yaraFinding = yaraReport.findings.firstOrNull { it.id == "Hostile_Json_Probe" }
         assertNotNull(yaraFinding, "Expected Hostile_Json_Probe finding in decoded ScanReport")
-        assertEquals("assets/evil\u202E\u001B.bin", yaraFinding!!.location)
-        assertEquals("Hostile \u202E\u001B hit", yaraFinding.title)
+        assertEquals("assets/evil\\u202e\\u001b.bin", yaraFinding!!.location)
+        assertEquals("Hostile \\u202e\\u001b hit", yaraFinding.title)
         assertTrue(yaraFinding.evidence.contains("\\u202e"), "YARA finding evidence must contain escaped RLO")
         assertTrue(yaraFinding.evidence.contains("\\u001b"), "YARA finding evidence must contain escaped ESC")
         assertFalse(yaraFinding.evidence.contains("\u202E"), "YARA finding evidence must not contain raw RLO")

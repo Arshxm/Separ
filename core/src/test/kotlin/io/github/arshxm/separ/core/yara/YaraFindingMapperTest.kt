@@ -474,4 +474,148 @@ class YaraFindingMapperTest {
         assertEquals("Info_Rule", sorted[2].id)
         assertEquals(Severity.INFO, sorted[2].severity)
     }
+
+    @Test
+    fun `test mapper hostile characters in title and ruleId fallback are sanitized`() {
+        val explicitMatch = RawYaraMatch(
+            ruleId = "Title_Sanitize_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("title", YaraMetaValue.StringValue("Title\u001B[31m\u202Eevil\u200B")),
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+            ),
+            strings = emptyList()
+        )
+        val fallbackId = "Rule\u001B\u202E\u200B_Fallback"
+        val fallbackMatch = RawYaraMatch(
+            ruleId = fallbackId,
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+            ),
+            strings = emptyList()
+        )
+
+        val findings = YaraFindingMapper.map(listOf(explicitMatch, fallbackMatch))
+        val explicitFinding = findings.first { it.id == "Title_Sanitize_Rule" }
+        assertEquals("Title\\u001b[31m\\u202eevil\\u200b", explicitFinding.title)
+
+        val fallbackFinding = findings.first { it.id == fallbackId }
+        assertEquals(fallbackId, fallbackFinding.id)
+        assertEquals("Rule\\u001b\\u202e\\u200b_Fallback", fallbackFinding.title)
+    }
+
+    @Test
+    fun `test mapper hostile characters in explanation are sanitized while preserving newlines`() {
+        val rawMatch = RawYaraMatch(
+            ruleId = "Explanation_Sanitize_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry(
+                    "explanation",
+                    YaraMetaValue.StringValue("Line 1\u001B[31m\n\tLine 2\u202Eevil\u200B")
+                ),
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+            ),
+            strings = emptyList()
+        )
+
+        val f = YaraFindingMapper.map(listOf(rawMatch)).single()
+        assertEquals("Line 1\\u001b[31m\n\tLine 2\\u202eevil\\u200b", f.explanation)
+    }
+
+    @Test
+    fun `test mapper hostile characters in reference are sanitized`() {
+        val rawMatch = RawYaraMatch(
+            ruleId = "Reference_Sanitize_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry(
+                    "reference",
+                    YaraMetaValue.StringValue("https://example.com/a\u001B[31m\u202E\u200B")
+                ),
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+            ),
+            strings = emptyList()
+        )
+
+        val f = YaraFindingMapper.map(listOf(rawMatch)).single()
+        assertEquals(listOf("https://example.com/a\\u001b[31m\\u202e\\u200b"), f.references)
+    }
+
+    @Test
+    fun `test mapper hostile characters in entryName are sanitized in location`() {
+        val rawMatch = RawYaraMatch(
+            ruleId = "Location_Sanitize_Rule",
+            entryName = "assets/evil\u001B[31m\u202E\u200B.bin",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+            ),
+            strings = emptyList()
+        )
+
+        val f = YaraFindingMapper.map(listOf(rawMatch)).single()
+        assertEquals("assets/evil\\u001b[31m\\u202e\\u200b.bin", f.location)
+    }
+
+    @Test
+    fun `test mapper delimited references containing newline split first then sanitize each item`() {
+        val rawMatch = RawYaraMatch(
+            ruleId = "Newline_Ref_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry(
+                    "reference",
+                    YaraMetaValue.StringValue("https://one.example/a\nhttps://two.example/b, https://three.example/c\u202E\u001B")
+                ),
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+            ),
+            strings = emptyList()
+        )
+
+        val f = YaraFindingMapper.map(listOf(rawMatch)).single()
+        assertEquals(
+            listOf(
+                "https://one.example/a",
+                "https://two.example/b",
+                "https://three.example/c\\u202e\\u001b"
+            ),
+            f.references
+        )
+    }
+
+    @Test
+    fun `test mapper plain text fields remain unchanged after sanitization`() {
+        val rawMatch = RawYaraMatch(
+            ruleId = "Plain_Text_Rule",
+            entryName = "lib/arm64-v8a/libnative.so",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("title", YaraMetaValue.StringValue("Loads native helper library")),
+                YaraMetaEntry("explanation", YaraMetaValue.StringValue("Plain multi-line text.\nSecond sentence. This is a reason to look, not a conclusion.")),
+                YaraMetaEntry("reference", YaraMetaValue.StringValue("https://example.org/doc")),
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("suspicious")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("medium"))
+            ),
+            strings = emptyList()
+        )
+
+        val f = YaraFindingMapper.map(listOf(rawMatch)).single()
+        assertEquals("Loads native helper library", f.title)
+        assertEquals("lib/arm64-v8a/libnative.so", f.location)
+        assertEquals("Plain multi-line text.\nSecond sentence. This is a reason to look, not a conclusion.", f.explanation)
+        assertEquals(listOf("https://example.org/doc"), f.references)
+    }
 }

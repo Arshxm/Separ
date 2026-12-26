@@ -58,12 +58,14 @@ object YaraFindingMapper {
                     .thenBy { it.originalIndex }
             ).map { it.patternMatch }
 
-            // Title: string or UTF-8 decoded bytes, fallback to ruleId (Decision 2)
-            val title = extractStringMeta(combinedMeta, "title")?.ifBlank { null } ?: ruleId
+            // Title: string or UTF-8 decoded bytes, fallback to ruleId (Decision 2), sanitized
+            val rawTitle = extractStringMeta(combinedMeta, "title")?.ifBlank { null } ?: ruleId
+            val title = EvidenceSanitizer.sanitizeSingleLine(rawTitle)
 
-            // Explanation: string or UTF-8 decoded bytes, fallback to generic text (Decision 2)
-            val explanation = extractStringMeta(combinedMeta, "explanation")?.ifBlank { null }
+            // Explanation: string or UTF-8 decoded bytes, fallback to generic text (Decision 2), sanitized (preserving newlines/tabs)
+            val rawExplanation = extractStringMeta(combinedMeta, "explanation")?.ifBlank { null }
                 ?: GENERIC_EXPLANATION_FALLBACK
+            val explanation = EvidenceSanitizer.sanitize(rawExplanation)
 
             // Severity & Confidence: case-insensitive; fallback to INFO / LOW with evidence note on invalid metadata
             val rawSeverity = extractStringMeta(combinedMeta, "severity")
@@ -107,7 +109,7 @@ object YaraFindingMapper {
                 source = Source.YARA,
                 severity = severity,
                 confidence = confidence,
-                location = entryName,
+                location = EvidenceSanitizer.sanitizeSingleLine(entryName),
                 evidence = evidence,
                 explanation = explanation,
                 references = references
@@ -168,6 +170,7 @@ object YaraFindingMapper {
             val tokens = text.split(Regex("[,\\s]+"))
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
+                .map { EvidenceSanitizer.sanitizeSingleLine(it) }
             result.addAll(tokens)
         }
         return result

@@ -1428,3 +1428,15 @@ The following items remain unverified engineering proposals or platform limits p
 
 
 
+---
+
+## Implementation notes (ADR 0017): YARA field sanitization in :core (2026-12-26)
+- **Decided by developer (2026-12-12, Step 2e Part B item 3):** sanitize `title`, `location`, `explanation`, and `references` in `:core` (`YaraFindingMapper`) with `EvidenceSanitizer`, following ADR 0015; the `:cli` stdout sanitizer stays. ADR 0017 remains `Proposed`; sections 6.6 and 6.7 are unchanged.
+- **Code changes (`YaraFindingMapper.kt`, `SeparCliTest.kt`, `YaraFindingMapperTest.kt`):**
+  - `title` (including the `ruleId` fallback when `title` meta is missing or blank), `location` (`entryName`, matching `ScanPipeline.mapAnomalyToFinding`), and each `reference` token (split on `[,\\s]+` first so newline/whitespace delimiters still work, then sanitized per item) use `EvidenceSanitizer.sanitizeSingleLine(...)`.
+  - `explanation` (including `GENERIC_EXPLANATION_FALLBACK`) uses `EvidenceSanitizer.sanitize(...)` so legitimate `\n`, `\r`, and `\t` whitespace in multiline explanations is preserved while ESC, C0/C1 controls, zero-width marks, line/paragraph separators, and bidi overrides/isolates are escaped. Both `sanitize` and `sanitizeSingleLine` are idempotent, so keeping `:cli` stdout sanitization does not double-escape.
+  - `id`, `evidence`, `severity`/`confidence` logic, and match ordering are unchanged.
+  - Updated 2 decoded `ScanReport` assertions in `SeparCliTest` (`assets/evil\u202e\u001b.bin` and `Hostile \u202e\u001b hit`) and added 6 tests in `YaraFindingMapperTest`.
+- **Not covered (Part A item 4, left untouched):** `SyntheticYaraFindings.buildTimeoutFinding` builds `location` and `evidence` from raw `namedEntries` without `EvidenceSanitizer`, and `SyntheticYaraFindings.buildUnavailableFinding` forwards its `evidence` parameter without `EvidenceSanitizer`.
+- **Reviewer recommendation (not a decision) doc fixes:** added `title` and `explanation` to `Context.md` section 5 required `meta` list and YARA example (verified with `lintYaraRules`: `1 file(s) checked, 0 violations.`), and updated `docs/STATUS.md` `How to Resume`.
+- **Verification (`Observed (agent-run, 2026-12-26)`):** `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks` passed (`209` tests across `20` suites, `0` failures, `0` errors, `0` skipped; `lintYaraRules`: `3 file(s) checked, 0 violations.`; `checkForbiddenFiles`: `134 files checked, 12 in spike/.`); `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks` ran `1` test (`0` skipped, `0` failures, `0` errors).

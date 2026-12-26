@@ -7,12 +7,42 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Docs aligned on optional hash (2026-12-26)**
-- **Next Step:** **Observe the first Actions run (blocked by a GitHub billing issue), real sample hashes when the Android app is ready; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
+- **Current Step:** **YARA field sanitization in :core (2026-12-26)**
+- **Next Step:** **Observe the first Actions run (blocked by a GitHub billing issue), real sample hashes when the Android app is ready; then before M4: unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
 
 ---
 
 ## What Is Done
+
+### YARA field sanitization in :core (2026-12-26)
+- Implemented Step 2e Part B item 3 (`Decided by developer, 2026-12-12`) in `YaraFindingMapper` (`core/yara/YaraFindingMapper.kt`):
+  - Sanitized `title` (including `ruleId` fallback), `location` (`EvidenceSanitizer.sanitizeSingleLine`, matching `ScanPipeline`), and each `reference` token after splitting on `[,\s]+` (`EvidenceSanitizer.sanitizeSingleLine`).
+  - Sanitized `explanation` with `EvidenceSanitizer.sanitize` (preserves `\n`, `\r`, `\t`; escapes ESC, C0/C1, bidi, zero-width). Kept `:cli` stdout sanitizer (`EvidenceSanitizer` is idempotent).
+  - Left `id`, `evidence`, `severity`/`confidence`, match ordering, and `SyntheticYaraFindings` untouched (`SyntheticYaraFindings.buildTimeoutFinding` / `buildUnavailableFinding` reported in `decision-log.md`).
+- Updated 2 `SeparCliTest` decoded `ScanReport` assertions (`assets/evil\u202e\u001b.bin`, `Hostile \u202e\u001b hit`) and added 6 tests in `YaraFindingMapperTest` (now 21 tests).
+- Reviewer recommendation doc fixes: added `title` and `explanation` to `Context.md` section 5 required `meta` list and YARA example (`lintYaraRules` on extracted example: `1 file(s) checked, 0 violations.`); updated `How to Resume`.
+- Verification (`Observed (agent-run, 2026-12-26)`): `.\gradlew.bat lintYaraRules checkForbiddenFiles` passed (`3 file(s) checked, 0 violations.`; `134 files checked, 12 in spike/.`); `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks` ran `1` test (`0` skipped, `0` failures, `0` errors).
+- Automated Gradle test suite: **209 tests passing across 20 test suites with 0 failures, 0 errors, and 0 skipped.**
+  - `SeparCliTest`: 15 tests
+  - `ResilientZipExtractorTest`: 10 tests
+  - `ArscLibBehaviorTest`: 5 tests
+  - `ManifestParserTest`: 9 tests
+  - `ManifestTextFormatterTest`: 5 tests
+  - `FindingTest`: 5 tests
+  - `ScanPipelineTest`: 22 tests
+  - `RuleEvaluatorTest`: 25 tests
+  - `RuleLintTest`: 2 tests
+  - `YamlRuleLoaderTest`: 9 tests
+  - `YaraRuleLinterTest`: 22 tests
+  - `ApkSigBehaviorTest`: 4 tests
+  - `SignatureInspectorTest`: 9 tests
+  - `EvidenceSanitizerTest`: 10 tests
+  - `FakeYaraScannerTest`: 2 tests
+  - `SyntheticYaraFindingsTest`: 6 tests
+  - `YaraFindingMapperTest`: 21 tests
+  - `YrMatchDecoderTest`: 4 tests
+  - `YrNdjsonParserTest`: 4 tests
+  - `YrProcessScannerTest`: 20 tests
 
 ### Docs aligned on optional hash (2026-12-26)
 - Aligned contributor docs with the 2026-12-13 and 2026-12-23 decisions (reviewer recommendation, not a decision; see ADR 0019 Addendum 2026-12-26):
@@ -435,7 +465,7 @@ This is a living status document tracking the current progress of `Separ`. It is
 6. **Activity Log (M7):** Baseline methodology and sampling intervals.
 7. **SignerConfig Builder Deprecations (TODO):** Address `ApkSigner.SignerConfig.Builder` deprecation warnings in `ApkSigBehaviorTest` and `SignatureInspectorTest`.
 8. **App Module Package (TODO):** `app/` still uses the template package `com.not.separ` and contains `ExampleUnitTest.kt`; must migrate to `io.github.arshxm.separ` before M4.
-9. **YARA Title/Location Sanitization in `:core` (Open item, not a decision):** YaraFindingMapper forwards rule title and location without sanitization in :core (ADR 0015 sanitizes locations for archive findings). The CLI wrapper covers stdout, but the Android UI (M4) will not go through it. Decide before M4 whether to sanitize in :core.
+9. **YARA Title/Location Sanitization in `:core` (Implemented 2026-12-26; decided 2026-12-12):** `YaraFindingMapper` now sanitizes `title` (including `ruleId` fallback), `location`, `explanation`, and split `references` with `EvidenceSanitizer` while `:cli` stdout sanitization stays. `SyntheticYaraFindings` (`buildTimeoutFinding` / `buildUnavailableFinding`) remains unsanitized in `:core` (see `Implementation notes (ADR 0017): YARA field sanitization in :core (2026-12-26)`).
 
 ---
 
@@ -454,6 +484,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `.\gradlew.bat test` to verify all 203 existing tests across 20 suites pass cleanly.
+2. Run `.\gradlew.bat test` to verify all 209 existing tests across 20 suites pass cleanly.
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
-4. M2 in progress; next: yr check CI workflow (needs developer approval of how CI installs yr 1.23.0), real sample hashes for seed rules; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration.
+4. M2 in progress; next: observe the first Actions run (workflow in `.github/workflows/rules.yml` exists, blocked by a GitHub billing issue), real sample hashes when the Android app is ready; then before M4: unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration.
