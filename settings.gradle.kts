@@ -25,7 +25,7 @@ dependencyResolutionManagement {
 rootProject.name = "Separ"
 include(":core")
 include(":cli")
-// include(":app") // Excluded from M1 build
+include(":app")
 
 
  
