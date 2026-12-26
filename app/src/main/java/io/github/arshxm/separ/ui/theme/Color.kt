@@ -1,4 +1,4 @@
-package com.not.separ.ui.theme
+package io.github.arshxm.separ.ui.theme
 
 import androidx.compose.ui.graphics.Color
 

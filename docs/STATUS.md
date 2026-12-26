@@ -7,12 +7,21 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Author-display ADR (Proposed) and YAML `author` schema support (2026-12-26)**
-- **Next Step:** **Observe the first Actions run (blocked by a GitHub billing issue), real sample hashes when the Android app is ready; then before M4: `app/` package migration**
+- **Current Step:** **app/ package migration to io.github.arshxm.separ (2026-12-26)**
+- **Next Step:** **Pre-M4 prep items complete; remaining M2/pre-release items: observe first Actions run once GitHub billing is resolved, real sample hashes when the Android app is ready, ADR 0020 approval / ADR 0017 decisions**
 
 ---
 
 ## What Is Done
+
+### app/ package migration to io.github.arshxm.separ (2026-12-26)
+- Migrated `app/` package from `com.not.separ` to `io.github.arshxm.separ` (`:app` Kotlin compilation was not run because `include(":app")` remains commented out in `settings.gradle.kts` per `AGENTS.md` Rule 6 and `ADR 0001`, and will be verified when `:app` is re-enabled at M4):
+  - Updated `namespace` and `applicationId` in `app/build.gradle.kts` to `"io.github.arshxm.separ"` (SDK versions and dependencies untouched).
+  - Moved `MainActivity.kt` and `ui/theme/{Color,Theme,Type}.kt` from `app/src/main/java/com/not/separ/` to `app/src/main/java/io/github/arshxm/separ/` and updated `package` / `import` declarations (`AndroidManifest.xml` already uses relative `.MainActivity`).
+  - **Reviewer recommendation (not a decision):** removed template `app/src/test/java/com/not/separ/ExampleUnitTest.kt` and migrated `ExampleInstrumentedTest.kt` to `app/src/androidTest/java/io/github/arshxm/separ/` (`package io.github.arshxm.separ`, `assertEquals("io.github.arshxm.separ", appContext.packageName)`).
+  - Verified zero remaining `com.not.separ` references in `app/` or anywhere outside historical `docs/` notes (and untracked `.idea/workspace.xml`).
+- Verification (`Observed (agent-run, 2026-12-26)`): `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks` passed (`3 file(s) checked, 0 violations.`; `133 files checked, 12 in spike/.`); `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks` ran `1` test (`0` skipped, `0` failures, `0` errors).
+- Automated Gradle test suite (`:core` and `:cli`): **228 tests passing across 20 test suites + 1 `yaraIntegrationTest` with 0 failures, 0 errors, and 0 skipped.**
 
 ### Author-display ADR (Proposed) and YAML `author` schema support (2026-12-26)
 - **Reviewer recommendation (not a decision, pending developer approval):** drafted **ADR 0020: Rule Author Attribution and Display** (`Status: Proposed`; numbered ADR 0020 because ADR 0019 is already `Rule-Validation CI Approach`) in `docs/decision-log.md` and implemented the proposed changes:
@@ -535,7 +544,7 @@ This is a living status document tracking the current progress of `Separ`. It is
 5. **YARA Engine:** Decided: YARA-X reached through a Rust bridge; Android bridge built at M4/M6; implementation details and spike plan pending ADR 0017 approval. Six ADR 0017 recommendations decided by developer (2026-11-24): sentinel rule, timeout evidence wording, exit-1 precedence, text rules for CLI, batch invocation per APK with private temp dir/cleanup, -s=N preview capping in :core. Step 2c-1/2c-2 items (decode-once in parser, JVM waitFor grace period heuristic, Timeout vs Failed semantics without `-a`, R1–R4, `-m` command fix, and CLI stdout sanitization) decided by developer (2026-11-28).
 6. **Activity Log (M7):** Baseline methodology and sampling intervals.
 7. **SignerConfig Builder Deprecations (TODO):** Address `ApkSigner.SignerConfig.Builder` deprecation warnings in `ApkSigBehaviorTest` and `SignatureInspectorTest`.
-8. **App Module Package (TODO):** `app/` still uses the template package `com.not.separ` and contains `ExampleUnitTest.kt`; must migrate to `io.github.arshxm.separ` before M4.
+8. **App Module Package (Completed 2026-12-26):** `app/` migrated from `com.not.separ` to `io.github.arshxm.separ`, template `ExampleUnitTest.kt` removed (reviewer recommendation), and `ExampleInstrumentedTest.kt` migrated; `:app` remains excluded in `settings.gradle.kts` until M4 (`AGENTS.md` / `ADR 0001`).
 9. **YARA Title/Location Sanitization in `:core` (Implemented 2026-12-26; decided 2026-12-12):** `YaraFindingMapper` now sanitizes `title` (including `ruleId` fallback), `location`, `explanation`, and split `references` with `EvidenceSanitizer` while `:cli` stdout sanitization stays. `SyntheticYaraFindings` (`buildTimeoutFinding` / `buildUnavailableFinding`) sanitization was added as a reviewer recommendation on 2026-12-26 (`Implementation notes (ADR 0017): unscannedEntries finding and SyntheticYaraFindings sanitization (2026-12-26)`).
 10. **`yara-unscanned-entries` Draft Wording (Implemented 2026-12-26; Step 2e Part B item 4 decided 2026-12-12):** `Source.HEURISTIC`, `INFO`/`MEDIUM`, no JSON schema change, sanitized names capped at `5`, error-code detection decided by developer; draft id (`"yara-unscanned-entries"`), title, explanation, empty location, and evidence format are reviewer recommendations pending developer wording approval.
 11. **Rule Author Attribution and Display (`ADR 0020`, `Status: Proposed`, Reviewer recommendation 2026-12-26):** Pending developer approval of `ADR 0020` (`Finding.author: String? = null`, YAML `author` schema requirement, CLI `Author:` metadata line, M4 Android Level 2 placement). Pre-M5 TODO: verify compiled `.yarc` bundles preserve YARA `author` meta (and other required meta) through the Android Rust/JNI bridge.
@@ -557,6 +566,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `.\gradlew.bat test` to verify all 228 existing tests across 20 suites pass cleanly.
+2. Run `.\gradlew.bat test` to verify all 228 existing tests across 20 suites pass cleanly (`:core` and `:cli`; `:app` remains excluded in `settings.gradle.kts` until M4).
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017, ADR 0020).
-4. M2 in progress; next: observe the first Actions run (workflow in `.github/workflows/rules.yml` exists, blocked by a GitHub billing issue), real sample hashes when the Android app is ready; then before M4: `app/` package migration.
+4. Pre-M4 prep items are complete; remaining M2/pre-release items: observe the first Actions run (workflow in `.github/workflows/rules.yml` exists, blocked by a GitHub billing issue), real sample hashes when the Android app is ready, ADR 0020 approval, and ADR 0017 decisions before enabling `:app` for M4.

@@ -1,4 +1,4 @@
-package com.not.separ.ui.theme
+package io.github.arshxm.separ.ui.theme
 
 import android.app.Activity
 import android.os.Build

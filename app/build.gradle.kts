@@ -4,13 +4,13 @@ plugins {
 }
 
 android {
-    namespace = "com.not.separ"
+    namespace = "io.github.arshxm.separ"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.not.separ"
+        applicationId = "io.github.arshxm.separ"
         minSdk = 31
         targetSdk = 37
         versionCode = 1
