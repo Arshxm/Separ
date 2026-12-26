@@ -53,6 +53,8 @@ object RuleEvaluator {
             results.filterIsInstance<ConditionResult.ComponentMatches>().filter { it.matches }
         }
 
+        val sanitizedAuthor = EvidenceSanitizer.sanitizeSingleLine(rule.author)
+
         if (componentResults.isNotEmpty()) {
             val nonComponentResults = (if (isAll) results else results.filter { it.matches })
                 .filter { it !is ConditionResult.ComponentMatches }
@@ -91,7 +93,8 @@ object RuleEvaluator {
                             location = location,
                             evidence = EvidenceSanitizer.sanitize(combinedEvidence),
                             explanation = rule.explanation,
-                            references = rule.references
+                            references = rule.references,
+                            author = sanitizedAuthor
                         )
                     )
                 }
@@ -119,7 +122,8 @@ object RuleEvaluator {
                 location = location,
                 evidence = EvidenceSanitizer.sanitize(combinedEvidence),
                 explanation = rule.explanation,
-                references = rule.references
+                references = rule.references,
+                author = sanitizedAuthor
             )
         )
     }

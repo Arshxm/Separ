@@ -1,5 +1,6 @@
 schema_version: 1
 id: vuln-exported-component-no-permission
+author: "Separ"
 title: Component open to other apps without a permission
 severity: info
 confidence: high

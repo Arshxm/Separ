@@ -1,5 +1,6 @@
 schema_version: 1
 id: perm-overlay-accessibility
+author: "Separ"
 title: Can draw over other apps and read the screen
 severity: suspicious
 confidence: medium

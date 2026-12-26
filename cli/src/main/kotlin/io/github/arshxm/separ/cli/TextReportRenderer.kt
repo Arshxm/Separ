@@ -66,6 +66,9 @@ object TextReportRenderer {
             sb.appendLine(EvidenceSanitizer.sanitize(f.title))
             sb.appendLine("Severity: ${formatSeverity(f.severity)} | Confidence: ${formatConfidence(f.confidence)}")
             sb.appendLine("Location: ${EvidenceSanitizer.sanitizeSingleLine(f.location)}")
+            f.author?.let { author ->
+                sb.appendLine("Author: ${EvidenceSanitizer.sanitizeSingleLine(author)}")
+            }
             val truncatedEv = truncateEvidence(f.evidence)
             sb.appendLine("Evidence: ${EvidenceSanitizer.sanitize(truncatedEv)}")
             sb.appendLine("Explanation: ${EvidenceSanitizer.sanitize(f.explanation)}")

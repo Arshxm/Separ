@@ -1473,3 +1473,34 @@ The following items remain unverified engineering proposals or platform limits p
   - **M4 evidence-viewer implications:**
     1. To highlight a `Source.YARA` match in `AndroidManifest.xml`, the future evidence viewer must index the UTF-8 bytes of the same `ScanReport.synthesizedManifest` representation (neither raw AXML bytes nor CLI `--dump-manifest` stdout).
     2. Because `YaraFindingMapper` now sanitizes `Finding.location` with `EvidenceSanitizer.sanitizeSingleLine` (commit `c3660d1`), `Finding.location` may contain `\uXXXX` / `\n` / `\r` / `\t` escapes that differ from the raw ZIP entry name; the future evidence viewer must not use `Finding.location` directly as an archive entry key to reopen an entry. Introducing structured offsets or raw entry keys requires a separate ADR and contract decision before M4 (ADR 0017 Decision 3).
+
+---
+
+## ADR 0020: Rule Author Attribution and Display
+
+*(Note: numbered ADR 0020 because ADR 0019 is already assigned to `Rule-Validation CI Approach`.)*
+
+- **Date:** 2026-12-26
+- **Status:** Proposed
+- **Governance:** Reviewer recommendation (not a decision) — awaits developer approval.
+- **Context:**
+  - ADR 0018 adopted DRL 1.1 for Separ's own and community-contributed rules, which requires retaining the supplied rule `author` in match output as well as when sharing rules.
+  - Contributed YARA rules already require `author` in `meta` (ADR 0018 Addendum 2026-12-13; enforced by `YaraRuleLinter`), whereas `YaraFindingMapper` did not yet propagate `meta.author` to `Finding`.
+  - The YAML rule schema (`schema_version: 1`, ADR 0013) used `strictMode = true` with no `author` field, blocking YAML author attribution and contribution rules.
+  - `Finding` (ADR 0004) and `SeparJson.compact` (ADR 0006, `encodeDefaults = true`) had no `author` field; adding a field affects golden JSON output (`cli/src/test/resources/golden_report.json`).
+- **Proposed decisions (Reviewer recommendation, not a decision):**
+  1. **`Finding.author: String? = null` and JSON contract:**
+     - Add `val author: String? = null` to `Finding`.
+     - Populate with `EvidenceSanitizer.sanitizeSingleLine(...)` in `:core` for `Source.YAML` (`RuleEvaluator`) and `Source.YARA` (`YaraFindingMapper` from `meta.author` string/bytes when present and non-blank; `null` if absent, blank, or non-string/non-bytes).
+     - Keep `author = null` for `Source.HEURISTIC` and synthetic YARA findings (`yara-unavailable`, `yara-scan-timeout`, `yara-unscanned-entries`).
+     - Keep `SeparJson.compact` unchanged (`encodeDefaults = true`, `ignoreUnknownKeys = true`), emitting `"author":null` or `"author":"<sanitized>"` as an additive field while staying backwards-compatible when reading older JSON lacking `"author"`.
+  2. **Display placement:**
+     - Display `author` only when non-null in Level 2 technical details (Android Finding detail sheet "About this rule" and Rules tab in M4 per `DESIGN.md` section 7.5/7.9) and as an optional `Author: <sanitized>` metadata line in CLI text output (`TextReportRenderer`); omit when `null`.
+     - Never place `author` in Level 1 `title` or `explanation`.
+  3. **YAML rule schema (`schema_version: 1`):**
+     - Add required `author: String` to `YamlRule`, reject missing or blank `author` in `YamlRuleLoader` and `RuleLintTest`, and backfill `author: "Separ"` on all 9 existing YAML rules under `rules/yaml/`.
+  4. **Pre-M5 `.yarc` meta preservation check:**
+     - Before Milestone 5 (signed precompiled rule bundles), verify that compiled `.yarc` bundles preserve YARA `author` meta (and other required `meta` fields) through the Android Rust/JNI bridge (`yara_x::Rules::serialize` / `deserialize` -> `RawYaraMatch.meta`).
+- **Consequences (if accepted):**
+  - Golden JSON report includes `"author"` on every `Finding` (`"author":"Separ"` on the 2 golden YAML findings).
+  - External consumers using `ignoreUnknownKeys = true` stay compatible; ADR 0017 remains `Proposed` with sections 6.6 and 6.7 unchanged.

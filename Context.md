@@ -67,7 +67,8 @@ data class Finding(
     val location: String,      // e.g. "classes2.dex", "AndroidManifest.xml", "assets/x.bin"
     val evidence: String,      // matched strings / values
     val explanation: String,   // why it matters, plain language
-    val references: List<String>
+    val references: List<String>,
+    val author: String? = null // proposed (ADR 0020): rule author for attribution; null for heuristics
 )
 ```
 
@@ -128,6 +129,7 @@ rule Android_Example_Loader
 ```yaml
 schema_version: 1
 id: perm-overlay-accessibility
+author: "Separ" # proposed (ADR 0020): required non-blank rule author
 title: Can draw over other apps and read the screen
 severity: suspicious
 confidence: medium

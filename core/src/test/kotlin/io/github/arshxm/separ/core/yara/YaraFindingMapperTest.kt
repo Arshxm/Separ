@@ -5,6 +5,7 @@ import io.github.arshxm.separ.core.model.Severity
 import io.github.arshxm.separ.core.model.Source
 import io.github.arshxm.separ.core.pipeline.FindingOrder
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -617,5 +618,65 @@ class YaraFindingMapperTest {
         assertEquals("lib/arm64-v8a/libnative.so", f.location)
         assertEquals("Plain multi-line text.\nSecond sentence. This is a reason to look, not a conclusion.", f.explanation)
         assertEquals(listOf("https://example.org/doc"), f.references)
+        assertNull(f.author)
+    }
+
+    @Test
+    fun `test mapper propagates sanitized author and leaves missing or blank author null`() {
+        val withAuthor = RawYaraMatch(
+            ruleId = "Author_Present_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("author", YaraMetaValue.StringValue("Analyst\u001B[31m\u202E\n\r")),
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("high"))
+            ),
+            strings = emptyList()
+        )
+        val withBytesAuthor = RawYaraMatch(
+            ruleId = "Author_Bytes_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry(
+                    "author",
+                    YaraMetaValue.BytesValue("BytesAuthor".toByteArray(Charsets.UTF_8).map { it.toInt() })
+                ),
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("high"))
+            ),
+            strings = emptyList()
+        )
+        val withBlankAuthor = RawYaraMatch(
+            ruleId = "Author_Blank_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("author", YaraMetaValue.StringValue("   ")),
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("high"))
+            ),
+            strings = emptyList()
+        )
+        val withNonStringAuthor = RawYaraMatch(
+            ruleId = "Author_Int_Rule",
+            entryName = "classes.dex",
+            tags = emptyList(),
+            meta = listOf(
+                YaraMetaEntry("author", YaraMetaValue.IntValue(42L)),
+                YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                YaraMetaEntry("confidence", YaraMetaValue.StringValue("high"))
+            ),
+            strings = emptyList()
+        )
+
+        val findings = YaraFindingMapper.map(listOf(withAuthor, withBytesAuthor, withBlankAuthor, withNonStringAuthor))
+            .associateBy { it.id }
+
+        assertEquals("Analyst\\u001b[31m\\u202e\\n\\r", findings.getValue("Author_Present_Rule").author)
+        assertEquals("BytesAuthor", findings.getValue("Author_Bytes_Rule").author)
+        assertNull(findings.getValue("Author_Blank_Rule").author)
+        assertNull(findings.getValue("Author_Int_Rule").author)
     }
 }

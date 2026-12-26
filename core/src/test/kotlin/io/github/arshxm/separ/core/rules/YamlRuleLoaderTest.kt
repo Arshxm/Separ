@@ -35,6 +35,7 @@ class YamlRuleLoaderTest {
 
         for (rule in rules) {
             assertEquals(1, rule.schemaVersion)
+            assertEquals("Separ", rule.author)
             assertTrue(rule.title.isNotBlank())
             assertTrue(rule.explanation.isNotBlank())
             assertNotNull(rule.resolvedSeverity)
@@ -43,10 +44,65 @@ class YamlRuleLoaderTest {
     }
 
     @Test
+    fun `test author parsed on valid YAML rule and rejects missing or blank author`() {
+        val validYaml = """
+            schema_version: 1
+            id: test-author-valid
+            author: Alice Security
+            title: Valid Author
+            severity: info
+            confidence: high
+            when:
+              all:
+                - target_sdk:
+                    less_than: 28
+            explanation: Test explanation
+        """.trimIndent()
+        val loaded = YamlRuleLoader.loadRule(validYaml, "valid-author.yaml")
+        assertEquals("Alice Security", loaded.author)
+
+        val missingAuthorYaml = """
+            schema_version: 1
+            id: test-author-missing
+            title: Missing Author
+            severity: info
+            confidence: high
+            when:
+              all:
+                - target_sdk:
+                    less_than: 28
+            explanation: Test explanation
+        """.trimIndent()
+        val missingEx = assertThrows(RuleValidationException::class.java) {
+            YamlRuleLoader.loadRule(missingAuthorYaml, "missing-author.yaml")
+        }
+        assertTrue(missingEx.message!!.contains("author"))
+
+        val blankAuthorYaml = """
+            schema_version: 1
+            id: test-author-blank
+            author: "   "
+            title: Blank Author
+            severity: info
+            confidence: high
+            when:
+              all:
+                - target_sdk:
+                    less_than: 28
+            explanation: Test explanation
+        """.trimIndent()
+        val blankEx = assertThrows(RuleValidationException::class.java) {
+            YamlRuleLoader.loadRule(blankAuthorYaml, "blank-author.yaml")
+        }
+        assertTrue(blankEx.message!!.contains("author"))
+    }
+
+    @Test
     fun `test rejects unknown property in strict mode`() {
         val yaml = """
             schema_version: 1
             id: test-unknown
+            author: Separ
             title: Test Unknown Property
             severity: info
             confidence: high
@@ -70,6 +126,7 @@ class YamlRuleLoaderTest {
             schema_version: 1
             id: test-dup
             id: test-dup-2
+            author: Separ
             title: Test Duplicate Key
             severity: info
             confidence: high
@@ -91,6 +148,7 @@ class YamlRuleLoaderTest {
         val yaml = """
             schema_version: 1
             id: test-alias
+            author: Separ
             title: &anchor Test Alias
             title_alias: *anchor
             severity: info
@@ -114,6 +172,7 @@ class YamlRuleLoaderTest {
         val yaml = largeComment + """
             schema_version: 1
             id: test-large
+            author: Separ
             title: Large Rule
             severity: info
             confidence: high
@@ -135,6 +194,7 @@ class YamlRuleLoaderTest {
         val yaml = """
             schema_version: 1
             id: test-invalid-sev
+            author: Separ
             title: Invalid Severity
             severity: critical
             confidence: high
@@ -156,6 +216,7 @@ class YamlRuleLoaderTest {
         val yaml = """
             schema_version: 1
             id: test-app-false
+            author: Separ
             title: App False
             severity: info
             confidence: high
@@ -177,6 +238,7 @@ class YamlRuleLoaderTest {
         val yaml = """
             schema_version: 2
             id: test-schema-2
+            author: Separ
             title: Schema 2
             severity: info
             confidence: high
@@ -198,6 +260,7 @@ class YamlRuleLoaderTest {
         val yaml = """
             schema_version: 1
             id: test-multi-key
+            author: Separ
             title: Multi Key Condition
             severity: info
             confidence: high

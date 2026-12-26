@@ -1,5 +1,6 @@
 schema_version: 1
 id: vuln-allow-backup
+author: "Separ"
 title: App data backup is enabled
 severity: info
 confidence: high

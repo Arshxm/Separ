@@ -103,6 +103,7 @@ class RuleEvaluatorTest {
         assertEquals(1, findings.size)
         val f = findings.first()
         assertEquals("perm-overlay-accessibility", f.id)
+        assertEquals("Separ", f.author)
         assertEquals(Severity.SUSPICIOUS, f.severity)
         assertEquals(Confidence.MEDIUM, f.confidence)
         assertEquals("AndroidManifest.xml:10", f.location)
@@ -552,5 +553,32 @@ class RuleEvaluatorTest {
         assertEquals("AndroidManifest.xml:8", f.location, "Location must be the line of the first evidence part (permission line 8, not service line 20)")
         assertTrue(f.evidence.startsWith("<uses-permission"))
         assertTrue(f.evidence.contains("<service"))
+    }
+
+    @Test
+    fun `test YAML finding sanitizes hostile author field`() {
+        val hostileRule = YamlRuleLoader.loadRule(
+            """
+            schema_version: 1
+            id: test-hostile-author
+            author: "Author\u001B[31m\u202E\n\r"
+            title: Test hostile author
+            severity: info
+            confidence: high
+            when:
+              all:
+                - application:
+                    debuggable: true
+            explanation: Test explanation.
+            """.trimIndent(),
+            "hostile-author.yaml"
+        )
+        val manifest = ParsedManifest(
+            packageName = "com.example.hostile",
+            applicationFlags = ApplicationFlags(debuggable = true)
+        )
+        val findings = RuleEvaluator.evaluate(listOf(hostileRule), manifest, null)
+        assertEquals(1, findings.size)
+        assertEquals("Author\\u001b[31m\\u202e\\n\\r", findings.single().author)
     }
 }

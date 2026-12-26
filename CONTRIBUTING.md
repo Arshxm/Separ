@@ -8,7 +8,7 @@ Contributed rules are licensed under the Detection Rule License (DRL) 1.1 (see r
 
 ## Required rule metadata
 
-Every contributed YARA rule must include an `author` field in its `meta` block, plus the other fields listed in Context.md section 5 and the `title` and `explanation` fields from ADR 0017. Required `meta` fields enforced by the linter are `author`, `title`, `explanation`, `severity`, `confidence`, `date`, `description`, and `reference`; `hash` is optional (sample SHA-256s are added when available, and the planned true-positive CI check in Context.md section 6 will need them once it exists). YAML rules: an `author` field is required in principle, but the YAML schema does not support it yet; YAML rule contributions wait for that decision.
+Every contributed YARA rule must include an `author` field in its `meta` block, plus the other fields listed in Context.md section 5 and the `title` and `explanation` fields from ADR 0017. Required `meta` fields enforced by the linter are `author`, `title`, `explanation`, `severity`, `confidence`, `date`, `description`, and `reference`; `hash` is optional (sample SHA-256s are added when available, and the planned true-positive CI check in Context.md section 6 will need them once it exists). YAML rules must include a required non-blank `author` field (`YamlRuleLoader` / `RuleLintTest`; proposed in ADR 0020).
 
 ## Not yet available
 

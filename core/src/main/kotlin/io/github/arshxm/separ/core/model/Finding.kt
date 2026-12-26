@@ -58,5 +58,6 @@ data class Finding(
     val location: String,
     val evidence: String,
     val explanation: String,
-    val references: List<String> = emptyList()
+    val references: List<String> = emptyList(),
+    val author: String? = null
 )

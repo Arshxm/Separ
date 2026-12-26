@@ -1,5 +1,6 @@
 schema_version: 1
 id: vuln-debuggable
+author: "Separ"
 title: App has debugging turned on
 severity: info
 confidence: high

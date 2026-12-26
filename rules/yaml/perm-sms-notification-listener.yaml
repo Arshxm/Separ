@@ -1,5 +1,6 @@
 schema_version: 1
 id: perm-sms-notification-listener
+author: "Separ"
 title: Can read text messages and see incoming notifications
 severity: suspicious
 confidence: medium

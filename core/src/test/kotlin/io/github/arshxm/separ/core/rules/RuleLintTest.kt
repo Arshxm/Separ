@@ -31,6 +31,12 @@ class RuleLintTest {
         for (file in yamlFiles) {
             val rule = YamlRuleLoader.loadRule(file)
 
+            // 0. Non-blank author required for rule attribution
+            assertTrue(
+                rule.author.isNotBlank(),
+                "Rule '${rule.id}' author must not be blank"
+            )
+
             // 1. Title under 60 characters
             assertTrue(
                 rule.title.length < 60,

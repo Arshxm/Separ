@@ -398,6 +398,7 @@ class SeparCliTest {
         assertTrue(result.stdout.contains("App has debugging turned on"))
         assertTrue(result.stdout.contains("Severity: Info | Confidence: High"))
         assertTrue(result.stdout.contains("Location: AndroidManifest.xml:"))
+        assertTrue(result.stdout.contains("Author: Separ"))
         assertTrue(result.stdout.contains("Severity describes the rule, not the app."))
 
         // Clean APK with zero findings prints exact disclaimer
@@ -679,6 +680,117 @@ class SeparCliTest {
         )
         assertEquals(1, resFailed.exitCode)
         assertTrue(resFailed.stderr.contains("YARA scan failed"))
+    }
+
+    @Test
+    fun `test CLI text and json output renders Author when present and omits Author when null`(@TempDir tempDir: Path) {
+        val apkFile = tempDir.resolve("author_cli.apk").toFile()
+        createStandardZip(
+            apkFile,
+            listOf(
+                "AndroidManifest.xml" to buildGoldenAxml(),
+                "classes.dex" to "dex payload".toByteArray()
+            )
+        )
+        val yaraRulesDir = tempDir.resolve("yara_rules").toFile().apply { mkdirs() }
+
+        val factoryWithMixedAuthors: (YrScannerConfig) -> YaraScanner = {
+            object : YaraScanner {
+                override fun scan(entries: Sequence<YaraEntrySource>): YaraRunResult {
+                    entries.toList()
+                    return YaraRunResult.Completed(
+                        matches = listOf(
+                            RawYaraMatch(
+                                ruleId = "Yara_With_Author",
+                                entryName = "classes.dex",
+                                tags = emptyList(),
+                                meta = listOf(
+                                    YaraMetaEntry("author", YaraMetaValue.StringValue("Rule Researcher")),
+                                    YaraMetaEntry("title", YaraMetaValue.StringValue("Authored YARA hit")),
+                                    YaraMetaEntry("explanation", YaraMetaValue.StringValue("Explained.")),
+                                    YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                                    YaraMetaEntry("confidence", YaraMetaValue.StringValue("high"))
+                                ),
+                                strings = emptyList()
+                            ),
+                            RawYaraMatch(
+                                ruleId = "Yara_No_Author",
+                                entryName = "classes.dex",
+                                tags = emptyList(),
+                                meta = listOf(
+                                    YaraMetaEntry("title", YaraMetaValue.StringValue("Unauthored YARA hit")),
+                                    YaraMetaEntry("explanation", YaraMetaValue.StringValue("Explained.")),
+                                    YaraMetaEntry("severity", YaraMetaValue.StringValue("info")),
+                                    YaraMetaEntry("confidence", YaraMetaValue.StringValue("low"))
+                                ),
+                                strings = emptyList()
+                            )
+                        )
+                    )
+                }
+            }
+        }
+
+        // JSON includes "author" on all findings (non-null and null)
+        val jsonRes = runCliWithYaraFactory(
+            factoryWithMixedAuthors,
+            apkFile.absolutePath,
+            "--yara-rules",
+            yaraRulesDir.absolutePath,
+            "--format",
+            "json"
+        )
+        assertEquals(0, jsonRes.exitCode, "stderr=${jsonRes.stderr}")
+        assertTrue(jsonRes.stdout.contains("\"author\":\"Separ\""))
+        assertTrue(jsonRes.stdout.contains("\"author\":\"Rule Researcher\""))
+        assertTrue(jsonRes.stdout.contains("\"author\":null"))
+
+        // Text mode shows Author: for authored findings and omits Author: for unauthored findings
+        val textRes = runCliWithYaraFactory(
+            factoryWithMixedAuthors,
+            apkFile.absolutePath,
+            "--yara-rules",
+            yaraRulesDir.absolutePath,
+            "--format",
+            "text"
+        )
+        assertEquals(0, textRes.exitCode)
+        assertTrue(textRes.stdout.contains("Author: Rule Researcher"))
+        assertTrue(textRes.stdout.contains("Author: Separ"))
+
+        // Isolate the Unauthored YARA hit block and verify no Author: line is printed in it
+        val unauthoredBlock = textRes.stdout.substringAfter("Unauthored YARA hit").substringBefore("\n\n")
+        assertFalse(unauthoredBlock.contains("Author:"), "Author line must be omitted when author is null: $unauthoredBlock")
+
+        // Synthetic yara-unavailable (author == null) also omits Author: in text mode when no YAML findings trigger
+        val cleanDoc = ResXmlDocument()
+        val cleanManifest = cleanDoc.newElement("manifest")
+        cleanManifest.getOrCreateAttribute("package", 0).valueAsString = "io.github.arshxm.separ.clean"
+        val cleanUsesSdk = cleanManifest.newElement("uses-sdk")
+        cleanUsesSdk.getOrCreateAttribute("android:minSdkVersion", 0).valueAsString = "28"
+        cleanUsesSdk.getOrCreateAttribute("android:targetSdkVersion", 0).valueAsString = "30"
+        val cleanApp = cleanManifest.newElement("application")
+        cleanApp.getOrCreateAttribute("android:allowBackup", 0).valueAsString = "false"
+        cleanDoc.refreshFull()
+        val cleanApk = tempDir.resolve("clean_unavail.apk").toFile()
+        createStandardZip(cleanApk, listOf("AndroidManifest.xml" to cleanDoc.bytes))
+
+        val unavailTextRes = runCliWithYaraFactory(
+            {
+                object : YaraScanner {
+                    override fun scan(entries: Sequence<YaraEntrySource>): YaraRunResult =
+                        YaraRunResult.Unavailable("yr missing")
+                }
+            },
+            cleanApk.absolutePath,
+            "--yara-rules",
+            yaraRulesDir.absolutePath,
+            "--format",
+            "text"
+        )
+        assertEquals(0, unavailTextRes.exitCode)
+        assertTrue(unavailTextRes.stdout.contains("YARA rules did not run"))
+        assertFalse(unavailTextRes.stdout.contains("Author:"))
     }
 }
 

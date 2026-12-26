@@ -1,5 +1,6 @@
 schema_version: 1
 id: sign-debug-cert
+author: "Separ"
 title: Signed with a test certificate
 severity: info
 confidence: high

@@ -7,12 +7,42 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Offset-convention note (2026-12-26)**
-- **Next Step:** **Observe the first Actions run (blocked by a GitHub billing issue), real sample hashes when the Android app is ready; then before M4: author-display ADR (include YAML `author` schema support), app/ package migration**
+- **Current Step:** **Author-display ADR (Proposed) and YAML `author` schema support (2026-12-26)**
+- **Next Step:** **Observe the first Actions run (blocked by a GitHub billing issue), real sample hashes when the Android app is ready; then before M4: `app/` package migration**
 
 ---
 
 ## What Is Done
+
+### Author-display ADR (Proposed) and YAML `author` schema support (2026-12-26)
+- **Reviewer recommendation (not a decision, pending developer approval):** drafted **ADR 0020: Rule Author Attribution and Display** (`Status: Proposed`; numbered ADR 0020 because ADR 0019 is already `Rule-Validation CI Approach`) in `docs/decision-log.md` and implemented the proposed changes:
+  - `Finding.author: String? = null` (`core/model/Finding.kt`), serialized as an additive JSON field under `SeparJson.compact` (`encodeDefaults = true`; backwards-compatible when absent in older JSON).
+  - Required non-blank `author: String` in `YamlRule` (`RuleModels.kt`), `YamlRuleLoader.kt`, and `RuleLintTest.kt`; backfilled `author: "Separ"` across all 9 rules under `rules/yaml/`; `RuleEvaluator.kt` sets `author = EvidenceSanitizer.sanitizeSingleLine(rule.author)`.
+  - `YaraFindingMapper.kt` reads `meta.author` (string or UTF-8 bytes, non-blank) and sanitizes with `EvidenceSanitizer.sanitizeSingleLine` (leaving `null` when absent/blank/non-string); `SyntheticYaraFindings` and heuristic findings keep `author = null`.
+  - `TextReportRenderer.kt` prints `Author: <sanitized>` in the metadata block when `finding.author != null` and omits it when `null` (never in Level 1 `title` or `explanation`).
+  - Updated `Context.md` (sections 2 and 5), `CONTRIBUTING.md`, and `cli/src/test/resources/golden_report.json`; added unit tests in `FindingTest`, `YamlRuleLoaderTest`, `RuleLintTest`, `RuleEvaluatorTest`, `YaraFindingMapperTest`, `SyntheticYaraFindingsTest`, and `SeparCliTest`.
+- Verification (`Observed (agent-run, 2026-12-26)`): `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks` passed (`3 file(s) checked, 0 violations.`; `134 files checked, 12 in spike/.`); `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks` ran `1` test (`0` skipped, `0` failures, `0` errors).
+- Automated Gradle test suite: **228 tests passing across 20 test suites with 0 failures, 0 errors, and 0 skipped.**
+  - `SeparCliTest`: 16 tests
+  - `ResilientZipExtractorTest`: 10 tests
+  - `ArscLibBehaviorTest`: 5 tests
+  - `ManifestParserTest`: 9 tests
+  - `ManifestTextFormatterTest`: 5 tests
+  - `FindingTest`: 7 tests
+  - `ScanPipelineTest`: 25 tests
+  - `RuleEvaluatorTest`: 26 tests
+  - `RuleLintTest`: 2 tests
+  - `YamlRuleLoaderTest`: 10 tests
+  - `YaraRuleLinterTest`: 22 tests
+  - `ApkSigBehaviorTest`: 4 tests
+  - `SignatureInspectorTest`: 9 tests
+  - `EvidenceSanitizerTest`: 10 tests
+  - `FakeYaraScannerTest`: 2 tests
+  - `SyntheticYaraFindingsTest`: 14 tests
+  - `YaraFindingMapperTest`: 22 tests
+  - `YrMatchDecoderTest`: 4 tests
+  - `YrNdjsonParserTest`: 4 tests
+  - `YrProcessScannerTest`: 22 tests
 
 ### Offset-convention note (2026-12-26)
 - Docs-only note in `docs/decision-log.md` (`Implementation notes (ADR 0017): YARA match offset convention and M4 evidence-viewer notes (2026-12-26)`, labeled `Reviewer recommendation (not a decision)`, keeping ADR 0017 `Status: Proposed` and sections 6.6/6.7 unchanged):
@@ -508,6 +538,7 @@ This is a living status document tracking the current progress of `Separ`. It is
 8. **App Module Package (TODO):** `app/` still uses the template package `com.not.separ` and contains `ExampleUnitTest.kt`; must migrate to `io.github.arshxm.separ` before M4.
 9. **YARA Title/Location Sanitization in `:core` (Implemented 2026-12-26; decided 2026-12-12):** `YaraFindingMapper` now sanitizes `title` (including `ruleId` fallback), `location`, `explanation`, and split `references` with `EvidenceSanitizer` while `:cli` stdout sanitization stays. `SyntheticYaraFindings` (`buildTimeoutFinding` / `buildUnavailableFinding`) sanitization was added as a reviewer recommendation on 2026-12-26 (`Implementation notes (ADR 0017): unscannedEntries finding and SyntheticYaraFindings sanitization (2026-12-26)`).
 10. **`yara-unscanned-entries` Draft Wording (Implemented 2026-12-26; Step 2e Part B item 4 decided 2026-12-12):** `Source.HEURISTIC`, `INFO`/`MEDIUM`, no JSON schema change, sanitized names capped at `5`, error-code detection decided by developer; draft id (`"yara-unscanned-entries"`), title, explanation, empty location, and evidence format are reviewer recommendations pending developer wording approval.
+11. **Rule Author Attribution and Display (`ADR 0020`, `Status: Proposed`, Reviewer recommendation 2026-12-26):** Pending developer approval of `ADR 0020` (`Finding.author: String? = null`, YAML `author` schema requirement, CLI `Author:` metadata line, M4 Android Level 2 placement). Pre-M5 TODO: verify compiled `.yarc` bundles preserve YARA `author` meta (and other required meta) through the Android Rust/JNI bridge.
 
 ---
 
@@ -526,6 +557,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `.\gradlew.bat test` to verify all 222 existing tests across 20 suites pass cleanly.
-3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
-4. M2 in progress; next: observe the first Actions run (workflow in `.github/workflows/rules.yml` exists, blocked by a GitHub billing issue), real sample hashes when the Android app is ready; then before M4: author-display ADR (include YAML `author` schema support), app/ package migration.
+2. Run `.\gradlew.bat test` to verify all 228 existing tests across 20 suites pass cleanly.
+3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017, ADR 0020).
+4. M2 in progress; next: observe the first Actions run (workflow in `.github/workflows/rules.yml` exists, blocked by a GitHub billing issue), real sample hashes when the Android app is ready; then before M4: `app/` package migration.

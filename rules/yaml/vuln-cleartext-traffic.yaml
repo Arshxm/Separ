@@ -1,5 +1,6 @@
 schema_version: 1
 id: vuln-cleartext-traffic
+author: "Separ"
 title: Unencrypted network traffic is allowed
 severity: info
 confidence: high

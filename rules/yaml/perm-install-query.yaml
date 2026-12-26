@@ -1,5 +1,6 @@
 schema_version: 1
 id: perm-install-query
+author: "Separ"
 title: Can install new apps and see all installed apps
 severity: info
 confidence: medium

@@ -64,6 +64,9 @@ object YamlRuleLoader {
         if (rule.id.isBlank()) {
             throw RuleValidationException("In rule '$sourceName', field 'id': must not be blank")
         }
+        if (rule.author.isBlank()) {
+            throw RuleValidationException("In rule '$sourceName', field 'author': must not be blank")
+        }
         if (rule.title.isBlank()) {
             throw RuleValidationException("In rule '$sourceName', field 'title': must not be blank")
         }

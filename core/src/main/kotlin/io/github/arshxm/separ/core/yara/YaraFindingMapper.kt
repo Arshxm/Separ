@@ -88,6 +88,11 @@ object YaraFindingMapper {
             // References: meta.reference (single, delimited, or repeated entries; non-string ignored)
             val references = extractReferences(combinedMeta)
 
+            // Author: string or UTF-8 decoded bytes, sanitized; null if absent or blank
+            val author = extractStringMeta(combinedMeta, "author")
+                ?.ifBlank { null }
+                ?.let { EvidenceSanitizer.sanitizeSingleLine(it) }
+
             // Evidence: condition-only or pattern matches formatted as "$id at 0xOFFSET" (uppercase hex),
             // capped at first 5 offsets per pattern then "and N more", previews capped at 120 chars, sanitized
             val baseEvidence = if (indexedStrings.isEmpty()) {
@@ -112,7 +117,8 @@ object YaraFindingMapper {
                 location = EvidenceSanitizer.sanitizeSingleLine(entryName),
                 evidence = evidence,
                 explanation = explanation,
-                references = references
+                references = references,
+                author = author
             )
         }
     }

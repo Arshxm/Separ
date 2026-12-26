@@ -5,6 +5,7 @@ import io.github.arshxm.separ.core.model.Severity
 import io.github.arshxm.separ.core.model.Source
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -27,6 +28,7 @@ class SyntheticYaraFindingsTest {
             finding.explanation
         )
         assertTrue(finding.references.isEmpty())
+        assertNull(finding.author)
     }
 
     @Test
@@ -52,6 +54,7 @@ class SyntheticYaraFindingsTest {
             finding.explanation
         )
         assertTrue(finding.references.isEmpty())
+        assertNull(finding.author)
     }
 
     @Test
@@ -168,6 +171,7 @@ class SyntheticYaraFindingsTest {
             finding.explanation
         )
         assertTrue(finding.references.isEmpty())
+        assertNull(finding.author)
     }
 
     @Test

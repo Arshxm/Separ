@@ -1,5 +1,6 @@
 schema_version: 1
 id: vuln-low-target-sdk
+author: "Separ"
 title: Built for an older version of Android
 severity: info
 confidence: medium

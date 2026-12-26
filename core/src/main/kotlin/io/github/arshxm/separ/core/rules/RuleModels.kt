@@ -63,6 +63,7 @@ data class YamlRule(
     @SerialName("schema_version")
     val schemaVersion: Int,
     val id: String,
+    val author: String,
     val title: String,
     val severity: String,
     val confidence: String,
