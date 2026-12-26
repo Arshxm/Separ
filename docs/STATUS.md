@@ -7,12 +7,23 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M4: Android App (In Progress)** *(M2's remaining external blockers—GitHub Actions billing and real sample hashes—stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M4 Step 1: Re-enable :app and wire :core (2026-12-26)**
-- **Next Step:** **M4 Step 2: Material 3 theme tokens (DESIGN.md 6.1–6.4) and navigation shell (Scan / Reports / Rules), then installed-app scan mode**
+- **Current Step:** **M4 Step 2: Material 3 theme tokens and adaptive navigation shell (2026-12-26)**
+- **Next Step:** **M4 Step 3: Installed-app scan mode (PackageManager metadata + YAML rules + Report screen)**
 
 ---
 
 ## What Is Done
+
+### M4 Step 2: Material 3 theme tokens and adaptive navigation shell (2026-12-26)
+- **Reviewer recommendation (not a decision):** implemented Separ's Material 3 theme tokens and adaptive navigation shell in `:app` with zero new Gradle dependencies:
+  - `Color.kt`, `SeverityColors.kt`, `Shape.kt`, `Type.kt`, `Theme.kt`: `#2F6B7A` light/dark color schemes (`DESIGN.md` section 6.1), immutable `SeparSeverityColors` via `LocalSeparSeverityColors` and `SeparTheme.severityColors` (fixed `info`, `suspicious`, `malicious` roles even when dynamic color is enabled; `dynamicColor = false` by default), `SeparShapes` (`DESIGN.md` section 6.4), and `SeparTypography` + `SeparEvidenceTextStyle` (`DESIGN.md` section 6.2; minimum `12.sp`, using `FontFamily.Default` and `FontFamily.Monospace` placeholders pending verified Atkinson Hyperlegible Next and JetBrains Mono `.ttf` binaries + OFL licenses in `app/src/main/res/font/`).
+  - `SeparDestination.kt`, `SeparApp.kt`, `MainActivity.kt`, and 7 Material vector drawables under `app/src/main/res/drawable/`: `SCAN`, `REPORTS`, `RULES` destinations (`"Scan"`, `"Reports"`, `"Rules"`), compact `NavigationBar` (`< 600.dp`) / medium-expanded `NavigationRail` (`>= 600.dp`) via `BoxWithConstraints`, `TopAppBar` with Settings action opening a Settings screen with Back button (`"Expand technical details by default"` preview switch, offline statement, app/core version), and calm anti-slop placeholder bodies.
+  - `SeparThemeTokensTest.kt`: 3 JVM unit tests verifying distinct light/dark severity `container`/`onContainer`/`color`, all typography roles `>= 12.sp`, and the 3 `SeparDestination` labels in order; `CoreLinkageTest.kt` remains passing.
+- Verification (`Observed (agent-run, 2026-12-26)`):
+  - `.\gradlew.bat :app:assembleDebug :app:compileDebugAndroidTestKotlin --rerun-tasks` passed.
+  - `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks` passed (`3 file(s) checked, 0 violations.`; `146 files checked, 12 in spike/.`).
+  - `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks` ran `1` test (`0` skipped, `0` failures, `0` errors).
+- Automated Gradle test suite: **232 unit tests passing across 22 test suites (`:core`: 212 across 19 suites, `:cli`: 16 in `SeparCliTest`, `:app`: 4 across `CoreLinkageTest` and `SeparThemeTokensTest`) + 1 `yaraIntegrationTest` with 0 failures, 0 errors, and 0 skipped.**
 
 ### M4 Step 1: Re-enable :app and wire :core (2026-12-26)
 - **Reviewer recommendation (not a decision):** enabled `:app` in the root Gradle build and wired `:core` for M4 without adding Compose UI libraries, navigation, or screens yet:
@@ -578,6 +589,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `.\gradlew.bat test` to verify all 229 existing unit tests across 21 suites (`:core`, `:cli`, and `:app:testDebugUnitTest` `CoreLinkageTest`) pass cleanly.
+2. Run `.\gradlew.bat test` to verify all 232 existing unit tests across 22 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly.
 3. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017, ADR 0020).
-4. M4 Step 2 next: Material 3 theme tokens (`DESIGN.md` 6.1–6.4) and navigation shell (`Scan` / `Reports` / `Rules`), then installed-app scan mode; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.
+4. M4 Step 3 next: Installed-app scan mode (`PackageManager` metadata + YAML rules + Report screen); M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.

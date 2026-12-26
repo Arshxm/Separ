@@ -1,0 +1,410 @@
+package io.github.arshxm.separ.ui
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import io.github.arshxm.separ.R
+import io.github.arshxm.separ.core.model.SeparVersion
+import io.github.arshxm.separ.ui.theme.SeparTheme
+
+@Composable
+fun SeparApp() {
+    var selectedDestination by rememberSaveable { mutableStateOf(SeparDestination.SCAN) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var expandTechnicalDetailsByDefault by rememberSaveable { mutableStateOf(true) }
+
+    if (showSettings) {
+        SettingsScreen(
+            expandTechnicalDetailsByDefault = expandTechnicalDetailsByDefault,
+            onExpandTechnicalDetailsChange = { expandTechnicalDetailsByDefault = it },
+            onBack = { showSettings = false }
+        )
+        return
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useNavigationRail = maxWidth >= 600.dp
+
+        if (useNavigationRail) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                NavigationRail(
+                    modifier = Modifier.fillMaxHeight(),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    SeparDestination.entries.forEach { destination ->
+                        NavigationRailItem(
+                            selected = selectedDestination == destination,
+                            onClick = { selectedDestination = destination },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(destination.iconRes()),
+                                    contentDescription = null
+                                )
+                            },
+                            label = { Text(destination.label) }
+                        )
+                    }
+                }
+                SeparMainScaffold(
+                    selectedDestination = selectedDestination,
+                    useCompactBottomBar = false,
+                    onSelectDestination = { selectedDestination = it },
+                    onOpenSettings = { showSettings = true }
+                )
+            }
+        } else {
+            SeparMainScaffold(
+                selectedDestination = selectedDestination,
+                useCompactBottomBar = true,
+                onSelectDestination = { selectedDestination = it },
+                onOpenSettings = { showSettings = true }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SeparMainScaffold(
+    selectedDestination: SeparDestination,
+    useCompactBottomBar: Boolean,
+    onSelectDestination: (SeparDestination) -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val horizontalMargin = if (useCompactBottomBar) 16.dp else 24.dp
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.surface,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = "Separ",
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                },
+                actions = {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_settings_24),
+                            contentDescription = "Settings"
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface
+                )
+            )
+        },
+        bottomBar = {
+            if (useCompactBottomBar) {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    SeparDestination.entries.forEach { destination ->
+                        NavigationBarItem(
+                            selected = selectedDestination == destination,
+                            onClick = { onSelectDestination(destination) },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(destination.iconRes()),
+                                    contentDescription = null
+                                )
+                            },
+                            label = { Text(destination.label) }
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = horizontalMargin, vertical = 16.dp)
+                .widthIn(max = 700.dp)
+        ) {
+            when (selectedDestination) {
+                SeparDestination.SCAN -> ScanPlaceholderScreen()
+                SeparDestination.REPORTS -> ReportsPlaceholderScreen()
+                SeparDestination.RULES -> RulesPlaceholderScreen()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScanPlaceholderScreen() {
+    Text(
+        text = "Scan",
+        style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier.semantics { heading() }
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    Text(
+        text = "Check an installed app or an APK file locally on this device. Every finding explains what was found, where, and why it matters.",
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(modifier = Modifier.height(24.dp))
+
+    ScanActionRow(
+        iconRes = R.drawable.ic_apps_24,
+        title = "Scan installed apps",
+        supportingText = "Check installed apps via PackageManager (ready for Step 3 wiring)."
+    )
+    Spacer(modifier = Modifier.height(12.dp))
+    ScanActionRow(
+        iconRes = R.drawable.ic_apk_file_24,
+        title = "Pick an APK file",
+        supportingText = "Choose an APK file from device storage (ready for Step 4 wiring)."
+    )
+
+    Spacer(modifier = Modifier.height(24.dp))
+    Text(
+        text = "Core engine ${SeparVersion.CURRENT} linked. Scans run offline with no score or verdict.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun ScanActionRow(
+    @DrawableRes iconRes: Int,
+    title: String,
+    supportingText: String
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = supportingText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReportsPlaceholderScreen() {
+    Text(
+        text = "Reports",
+        style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier.semantics { heading() }
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    Text(
+        text = "No saved reports yet.",
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurface
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    Text(
+        text = "Reports from installed-app and APK scans will appear here.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun RulesPlaceholderScreen() {
+    Text(
+        text = "Rules",
+        style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier.semantics { heading() }
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    Text(
+        text = "Bundled YAML and YARA rules will be listed here.",
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurface
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    Text(
+        text = "Analysis runs locally on this device. No files or reports are uploaded.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsScreen(
+    expandTechnicalDetailsByDefault: Boolean,
+    onExpandTechnicalDetailsChange: (Boolean) -> Unit,
+    onBack: () -> Unit
+) {
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.surface,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_back_24),
+                            contentDescription = "Back"
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface
+                )
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 16.dp)
+                .widthIn(max = 700.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Expand technical details by default",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = "Preview toggle for finding detail sheets (on by default).",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = expandTechnicalDetailsByDefault,
+                    onCheckedChange = onExpandTechnicalDetailsChange
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = "Offline operation",
+                style = MaterialTheme.typography.titleMedium
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Files and reports stay on this device.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = "About Separ",
+                style = MaterialTheme.typography.titleMedium
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "App version 1.0 (core ${SeparVersion.CURRENT})",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@DrawableRes
+private fun SeparDestination.iconRes(): Int = when (this) {
+    SeparDestination.SCAN -> R.drawable.ic_scan_24
+    SeparDestination.REPORTS -> R.drawable.ic_reports_24
+    SeparDestination.RULES -> R.drawable.ic_rules_24
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun SeparAppPreview() {
+    SeparTheme {
+        SeparApp()
+    }
+}
