@@ -635,4 +635,89 @@ class YrProcessScannerTest {
         assertEquals("Failed to parse YARA ndjson output", failed.message)
         assertFalse(failed.detail.isNullOrBlank())
     }
+
+    @Test
+    fun `test unscannedEntries detection uses error codes and exception types rather than localized message text`() {
+        val runner = defaultVersionOkHandler { cmd ->
+            val dir = Path.of(cmd.last())
+            val piece3 = dir.resolve("piece-0003.bin").toString()
+            val piece4 = dir.resolve("piece-0004.bin").toString()
+            val piece5 = dir.resolve("piece-0005.bin").toString().replace("\\", "\\\\")
+            FakeProcessRunner.FakeProcessSpec(
+                stdout = """{"path":"$piece5","rules":[{"identifier":"separ_sentinel","tags":[],"meta":[],"strings":[]}]}""",
+                stderr = """
+                    error: scanning "$piece3": Der Prozess kann nicht auf die Datei zugreifen (os error 32)
+                    error: can't open $piece4: アクセスが拒否されました。 (os error 5)
+                """.trimIndent(),
+                exitCode = 0
+            )
+        }
+
+        val ioLocalizedEntry = YaraEntrySource("io-localized.dex") {
+            throw IOException("Zugriff verweigert")
+        }
+        val secNullMessageEntry = YaraEntrySource("sec-null.dex") {
+            throw SecurityException(null as String?)
+        }
+
+        val result = YrProcessScanner(
+            YrScannerConfig(
+                rulesPaths = listOf(testTempRoot.resolve("rules")),
+                timeoutSeconds = 10,
+                processRunner = runner,
+                tempParentDir = testTempRoot
+            )
+        ).scan(
+            sequenceOf(
+                ioLocalizedEntry,
+                secNullMessageEntry,
+                entry("german-lock.dex"),
+                entry("japanese-perm.dex"),
+                entry("ok.dex")
+            )
+        )
+
+        assertTrue(result is YaraRunResult.Completed)
+        val completed = result as YaraRunResult.Completed
+        assertEquals(
+            listOf("io-localized.dex", "sec-null.dex", "german-lock.dex", "japanese-perm.dex"),
+            completed.unscannedEntries.map { it.entryName }
+        )
+    }
+
+    @Test
+    fun `test Timeout preserves unscannedEntries from extraction and io errors`() {
+        val runner = defaultVersionOkHandler { cmd ->
+            val dir = Path.of(cmd.last())
+            val piece2 = dir.resolve("piece-0002.bin").toString()
+            val piece3 = dir.resolve("piece-0003.bin").toString()
+            FakeProcessRunner.FakeProcessSpec(
+                stdout = "",
+                stderr = """
+                    error: scanning "$piece2": localized error (os error 32)
+                    error: scanning "$piece3": timeout
+                """.trimIndent(),
+                exitCode = 1
+            )
+        }
+
+        val streamFail = YaraEntrySource("stream-fail.dex") { throw IOException("boom") }
+        val result = YrProcessScanner(
+            YrScannerConfig(
+                rulesPaths = listOf(testTempRoot.resolve("rules")),
+                requestedThreads = 1,
+                timeoutSeconds = 20,
+                processRunner = runner,
+                tempParentDir = testTempRoot
+            )
+        ).scan(sequenceOf(streamFail, entry("locked.dex"), entry("slow.dex")))
+
+        assertTrue(result is YaraRunResult.Timeout)
+        val timeout = result as YaraRunResult.Timeout
+        assertEquals(listOf("slow.dex"), timeout.namedEntries)
+        assertEquals(
+            listOf("stream-fail.dex", "locked.dex"),
+            timeout.unscannedEntries.map { it.entryName }
+        )
+    }
 }

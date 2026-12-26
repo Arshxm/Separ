@@ -4,8 +4,11 @@ import io.github.arshxm.separ.core.model.Confidence
 import io.github.arshxm.separ.core.model.Finding
 import io.github.arshxm.separ.core.model.Severity
 import io.github.arshxm.separ.core.model.Source
+import io.github.arshxm.separ.core.util.EvidenceSanitizer
 
 object SyntheticYaraFindings {
+
+    private const val MAX_DISPLAYED_ENTRIES = 5
 
     // Draft wording from ADR 0017 section 5 (unapproved)
     const val YARA_UNAVAILABLE_EXPLANATION =
@@ -14,6 +17,10 @@ object SyntheticYaraFindings {
     // Draft wording from ADR 0017 section 5 (unapproved)
     const val YARA_TIMEOUT_EXPLANATION =
         "The pattern-matching scan exceeded its allocated time limit and stopped while scanning. Subsequent archive entries may not have been scanned. This is a reason to look, not a conclusion."
+
+    // Draft wording (Reviewer recommendation, not a decision)
+    const val YARA_UNSCANNED_EXPLANATION =
+        "YARA rules could not check some files in this app, so results for those files are missing. This is a reason to look, not a conclusion."
 
     /**
      * Builds the synthetic finding emitted when the YARA pattern-matching engine is not available.
@@ -29,7 +36,7 @@ object SyntheticYaraFindings {
             severity = Severity.INFO,
             confidence = Confidence.MEDIUM,
             location = "",
-            evidence = evidence,
+            evidence = EvidenceSanitizer.sanitizeSingleLine(evidence),
             explanation = YARA_UNAVAILABLE_EXPLANATION,
             references = emptyList()
         )
@@ -51,7 +58,7 @@ object SyntheticYaraFindings {
         requestedThreads: Int?
     ): Finding {
         val location = if (namedEntries.size == 1 && requestedThreads == 1) {
-            namedEntries.first()
+            EvidenceSanitizer.sanitizeSingleLine(namedEntries.first())
         } else {
             ""
         }
@@ -59,8 +66,9 @@ object SyntheticYaraFindings {
         val evidence = if (namedEntries.isEmpty()) {
             "Scan timed out within the time limit of about $elapsedSeconds seconds; no entries named on stderr; matches before timeout retained."
         } else {
-            val cappedEntries = namedEntries.take(5)
-            val entriesStr = if (namedEntries.size > 5) {
+            val cappedEntries = namedEntries.take(MAX_DISPLAYED_ENTRIES)
+                .map { EvidenceSanitizer.sanitizeSingleLine(it) }
+            val entriesStr = if (namedEntries.size > MAX_DISPLAYED_ENTRIES) {
                 cappedEntries.joinToString(", ") + ", ..."
             } else {
                 cappedEntries.joinToString(", ")
@@ -77,6 +85,42 @@ object SyntheticYaraFindings {
             location = location,
             evidence = evidence,
             explanation = YARA_TIMEOUT_EXPLANATION,
+            references = emptyList()
+        )
+    }
+
+    /**
+     * Builds the synthetic finding emitted when one or more eligible entries could not be scanned
+     * by YARA rules (ADR 0017 Step 2e Part B item 4, draft wording).
+     */
+    fun buildUnscannedEntriesFinding(unscannedEntries: List<String>): Finding {
+        require(unscannedEntries.isNotEmpty()) { "unscannedEntries must not be empty" }
+
+        val uniqueSortedSanitized = unscannedEntries
+            .distinct()
+            .sorted()
+            .map { EvidenceSanitizer.sanitizeSingleLine(it) }
+
+        val total = uniqueSortedSanitized.size
+        val evidence = when {
+            total == 1 -> "1 unscanned file: ${uniqueSortedSanitized.first()}"
+            total <= MAX_DISPLAYED_ENTRIES -> "$total unscanned files: ${uniqueSortedSanitized.joinToString(", ")}"
+            else -> {
+                val displayed = uniqueSortedSanitized.take(MAX_DISPLAYED_ENTRIES).joinToString(", ")
+                val remaining = total - MAX_DISPLAYED_ENTRIES
+                "$total unscanned files: $displayed, and $remaining more"
+            }
+        }
+
+        return Finding(
+            id = "yara-unscanned-entries",
+            title = "Some files were not checked by YARA rules",
+            source = Source.HEURISTIC,
+            severity = Severity.INFO,
+            confidence = Confidence.MEDIUM,
+            location = "",
+            evidence = evidence,
+            explanation = YARA_UNSCANNED_EXPLANATION,
             references = emptyList()
         )
     }

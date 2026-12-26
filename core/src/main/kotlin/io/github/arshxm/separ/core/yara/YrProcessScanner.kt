@@ -158,7 +158,8 @@ class YrProcessScanner(
                         elapsedSeconds = configuredTimeout,
                         namedEntries = namedEntries,
                         partialMatches = ndjsonResult.matches,
-                        requestedThreads = config.requestedThreads
+                        requestedThreads = config.requestedThreads,
+                        unscannedEntries = allUnscanned
                     )
                 }
             } else {

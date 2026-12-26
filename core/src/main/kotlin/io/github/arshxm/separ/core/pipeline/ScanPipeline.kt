@@ -232,6 +232,13 @@ object ScanPipeline {
             when (outcome) {
                 is YaraRunResult.Completed -> {
                     allFindings.addAll(YaraFindingMapper.map(outcome.matches))
+                    if (outcome.unscannedEntries.isNotEmpty()) {
+                        allFindings.add(
+                            SyntheticYaraFindings.buildUnscannedEntriesFinding(
+                                outcome.unscannedEntries.map { it.entryName }
+                            )
+                        )
+                    }
                 }
                 is YaraRunResult.Unavailable -> {
                     allFindings.add(SyntheticYaraFindings.buildUnavailableFinding())
@@ -244,6 +251,13 @@ object ScanPipeline {
                             requestedThreads = outcome.requestedThreads
                         )
                     )
+                    if (outcome.unscannedEntries.isNotEmpty()) {
+                        allFindings.add(
+                            SyntheticYaraFindings.buildUnscannedEntriesFinding(
+                                outcome.unscannedEntries.map { it.entryName }
+                            )
+                        )
+                    }
                     allFindings.addAll(YaraFindingMapper.map(outcome.partialMatches))
                 }
                 is YaraRunResult.IncompatibleVersion,

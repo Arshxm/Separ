@@ -1440,3 +1440,23 @@ The following items remain unverified engineering proposals or platform limits p
 - **Not covered (Part A item 4, left untouched):** `SyntheticYaraFindings.buildTimeoutFinding` builds `location` and `evidence` from raw `namedEntries` without `EvidenceSanitizer`, and `SyntheticYaraFindings.buildUnavailableFinding` forwards its `evidence` parameter without `EvidenceSanitizer`.
 - **Reviewer recommendation (not a decision) doc fixes:** added `title` and `explanation` to `Context.md` section 5 required `meta` list and YARA example (verified with `lintYaraRules`: `1 file(s) checked, 0 violations.`), and updated `docs/STATUS.md` `How to Resume`.
 - **Verification (`Observed (agent-run, 2026-12-26)`):** `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks` passed (`209` tests across `20` suites, `0` failures, `0` errors, `0` skipped; `lintYaraRules`: `3 file(s) checked, 0 violations.`; `checkForbiddenFiles`: `134 files checked, 12 in spike/.`); `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks` ran `1` test (`0` skipped, `0` failures, `0` errors).
+
+---
+
+## Implementation notes (ADR 0017): unscannedEntries finding and SyntheticYaraFindings sanitization (2026-12-26)
+- **ADR 0017 status:** Remains `Proposed`; sections 6.6 and 6.7 are unchanged.
+- **Decided by developer, 2026-12-12 (Step 2e Part B item 4):**
+  - Surface `unscannedEntries` as a `Source.HEURISTIC`, `Severity.INFO`, `Confidence.MEDIUM` finding.
+  - No JSON schema change (`ScanReport` and `Finding` JSON fields remain unchanged).
+  - Sanitized entry names capped at `5`.
+  - Detection keyed on exception types / error codes, not localized text.
+- **Reviewer recommendation (not a decision):**
+  - `SyntheticYaraFindings.buildUnscannedEntriesFinding(unscannedEntries: List<String>)`: requires non-empty input; `id = "yara-unscanned-entries"`; `title = "Some files were not checked by YARA rules"`; `location = ""`; `references = emptyList()`; draft `explanation = "YARA rules could not check some files in this app, so results for those files are missing. This is a reason to look, not a conclusion."`; `evidence` deduplicates and sorts entry names deterministically (ADR 0016), sanitizes each with `EvidenceSanitizer.sanitizeSingleLine`, caps displayed names at `5`, and formats `"1 unscanned file: <name1>"`, `"<N> unscanned files: <name1>, ..."`, or `"<N> unscanned files: <name1>, ..., <name5>, and <N-5> more"`.
+  - `YaraRunResult.Timeout` extended with `val unscannedEntries: List<UnscannedEntry> = emptyList()` (`YaraTypes.kt`), populated by `YrProcessScanner.kt` alongside partial matches so unscanned entries are not dropped when a scan also times out.
+  - `ScanPipeline.kt` emits `yara-unscanned-entries` when `unscannedEntries` is non-empty on `YaraRunResult.Completed` and `YaraRunResult.Timeout` (alongside `yara-scan-timeout`), participating in `FindingOrder.sort(...)`.
+  - Sanitized existing `SyntheticYaraFindings`: `buildTimeoutFinding` (`location` and interpolated entry names in `evidence`) and `buildUnavailableFinding` (`evidence`) using `EvidenceSanitizer.sanitizeSingleLine`.
+- **Error-code detection verification (`YrProcessScanner.kt`, `YrStderrParser.kt`):**
+  - Extraction/staging in `YrProcessScanner.kt` catches `IOException` and `SecurityException` by exception type without inspecting localized messages.
+  - Stderr parsing in `YrStderrParser.kt` matches `error: scanning "<path>": ... (os error \d+)` and `error: can't open <path>: ...` with `pieceName in knownPieces`, without matching localized OS error text.
+- **Tests added:** 8 tests in `SyntheticYaraFindingsTest` (now 14), 3 tests in `ScanPipelineTest` (now 25), and 2 tests in `YrProcessScannerTest` (now 22).
+- **Verification (`Observed (agent-run, 2026-12-26)`):** `.\gradlew.bat test lintYaraRules checkForbiddenFiles` passed (`222` tests across `20` suites, `0` failures, `0` errors, `0` skipped; `lintYaraRules`: `3 file(s) checked, 0 violations.`; `checkForbiddenFiles`: `134 files checked, 12 in spike/.`); `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks` ran `1` test (`0` skipped, `0` failures, `0` errors).

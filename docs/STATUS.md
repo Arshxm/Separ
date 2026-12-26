@@ -7,12 +7,47 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **YARA field sanitization in :core (2026-12-26)**
-- **Next Step:** **Observe the first Actions run (blocked by a GitHub billing issue), real sample hashes when the Android app is ready; then before M4: unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
+- **Current Step:** **unscannedEntries finding and SyntheticYaraFindings sanitization (2026-12-26)**
+- **Next Step:** **Observe the first Actions run (blocked by a GitHub billing issue), real sample hashes when the Android app is ready; then before M4: offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
 
 ---
 
 ## What Is Done
+
+### unscannedEntries finding and SyntheticYaraFindings sanitization (2026-12-26)
+- **Decided by developer, 2026-12-12 (Step 2e Part B item 4):** surface `unscannedEntries` as `Source.HEURISTIC`, `Severity.INFO`, `Confidence.MEDIUM`, with no JSON schema change (`ScanReport` / `Finding` JSON unchanged), sanitized entry names capped at `5`, and detection keyed on exception types / error codes rather than localized text.
+- **Reviewer recommendation (not a decision):**
+  - Added `SyntheticYaraFindings.buildUnscannedEntriesFinding(unscannedEntries: List<String>)` (`core/yara/SyntheticYaraFindings.kt`) requiring non-empty input:
+    - `id = "yara-unscanned-entries"`, `title = "Some files were not checked by YARA rules"`, `source = Source.HEURISTIC`, `severity = Severity.INFO`, `confidence = Confidence.MEDIUM`, `location = ""`, `references = emptyList()`.
+    - Draft `explanation`: `"YARA rules could not check some files in this app, so results for those files are missing. This is a reason to look, not a conclusion."`
+    - Draft `evidence`: deduplicates and sorts entry names deterministically (ADR 0016), sanitizes each with `EvidenceSanitizer.sanitizeSingleLine`, caps displayed names at `5` (`"1 unscanned file: <name1>"`, `"<N> unscanned files: <name1>, ..."`, or `"<N> unscanned files: <name1>, ..., <name5>, and <N-5> more"`).
+  - Added `unscannedEntries: List<UnscannedEntry> = emptyList()` to `YaraRunResult.Timeout` (`YaraTypes.kt`) and passed `allUnscanned` in `YrProcessScanner.kt` so unscanned entries are preserved when a scan also times out.
+  - Wired `ScanPipeline.kt` to emit `yara-unscanned-entries` when `unscannedEntries` is non-empty on `YaraRunResult.Completed` and `YaraRunResult.Timeout` (alongside `yara-scan-timeout`), participating in `FindingOrder.sort(...)`.
+  - Sanitized existing `SyntheticYaraFindings`: `buildTimeoutFinding` (`location` and interpolated entry names in `evidence`) and `buildUnavailableFinding` (`evidence`) via `EvidenceSanitizer.sanitizeSingleLine`.
+  - Verified error-code/exception-type detection in `YrProcessScanner.kt` (`IOException`, `SecurityException`) and `YrStderrParser.kt` (`(os error \d+)` / `error: can't open <path>: ...` with `knownPieces`); no localized OS error text matching exists.
+- Added 8 tests in `SyntheticYaraFindingsTest` (now 14), 3 tests in `ScanPipelineTest` (now 25), and 2 tests in `YrProcessScannerTest` (now 22).
+- Verification (`Observed (agent-run, 2026-12-26)`): `.\gradlew.bat test lintYaraRules checkForbiddenFiles` passed (`3 file(s) checked, 0 violations.`; `134 files checked, 12 in spike/.`); `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks` ran `1` test (`0` skipped, `0` failures, `0` errors).
+- Automated Gradle test suite: **222 tests passing across 20 test suites with 0 failures, 0 errors, and 0 skipped.**
+  - `SeparCliTest`: 15 tests
+  - `ResilientZipExtractorTest`: 10 tests
+  - `ArscLibBehaviorTest`: 5 tests
+  - `ManifestParserTest`: 9 tests
+  - `ManifestTextFormatterTest`: 5 tests
+  - `FindingTest`: 5 tests
+  - `ScanPipelineTest`: 25 tests
+  - `RuleEvaluatorTest`: 25 tests
+  - `RuleLintTest`: 2 tests
+  - `YamlRuleLoaderTest`: 9 tests
+  - `YaraRuleLinterTest`: 22 tests
+  - `ApkSigBehaviorTest`: 4 tests
+  - `SignatureInspectorTest`: 9 tests
+  - `EvidenceSanitizerTest`: 10 tests
+  - `FakeYaraScannerTest`: 2 tests
+  - `SyntheticYaraFindingsTest`: 14 tests
+  - `YaraFindingMapperTest`: 21 tests
+  - `YrMatchDecoderTest`: 4 tests
+  - `YrNdjsonParserTest`: 4 tests
+  - `YrProcessScannerTest`: 22 tests
 
 ### YARA field sanitization in :core (2026-12-26)
 - Implemented Step 2e Part B item 3 (`Decided by developer, 2026-12-12`) in `YaraFindingMapper` (`core/yara/YaraFindingMapper.kt`):
@@ -465,7 +500,8 @@ This is a living status document tracking the current progress of `Separ`. It is
 6. **Activity Log (M7):** Baseline methodology and sampling intervals.
 7. **SignerConfig Builder Deprecations (TODO):** Address `ApkSigner.SignerConfig.Builder` deprecation warnings in `ApkSigBehaviorTest` and `SignatureInspectorTest`.
 8. **App Module Package (TODO):** `app/` still uses the template package `com.not.separ` and contains `ExampleUnitTest.kt`; must migrate to `io.github.arshxm.separ` before M4.
-9. **YARA Title/Location Sanitization in `:core` (Implemented 2026-12-26; decided 2026-12-12):** `YaraFindingMapper` now sanitizes `title` (including `ruleId` fallback), `location`, `explanation`, and split `references` with `EvidenceSanitizer` while `:cli` stdout sanitization stays. `SyntheticYaraFindings` (`buildTimeoutFinding` / `buildUnavailableFinding`) remains unsanitized in `:core` (see `Implementation notes (ADR 0017): YARA field sanitization in :core (2026-12-26)`).
+9. **YARA Title/Location Sanitization in `:core` (Implemented 2026-12-26; decided 2026-12-12):** `YaraFindingMapper` now sanitizes `title` (including `ruleId` fallback), `location`, `explanation`, and split `references` with `EvidenceSanitizer` while `:cli` stdout sanitization stays. `SyntheticYaraFindings` (`buildTimeoutFinding` / `buildUnavailableFinding`) sanitization was added as a reviewer recommendation on 2026-12-26 (`Implementation notes (ADR 0017): unscannedEntries finding and SyntheticYaraFindings sanitization (2026-12-26)`).
+10. **`yara-unscanned-entries` Draft Wording (Implemented 2026-12-26; Step 2e Part B item 4 decided 2026-12-12):** `Source.HEURISTIC`, `INFO`/`MEDIUM`, no JSON schema change, sanitized names capped at `5`, error-code detection decided by developer; draft id (`"yara-unscanned-entries"`), title, explanation, empty location, and evidence format are reviewer recommendations pending developer wording approval.
 
 ---
 
@@ -484,6 +520,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `.\gradlew.bat test` to verify all 209 existing tests across 20 suites pass cleanly.
+2. Run `.\gradlew.bat test` to verify all 222 existing tests across 20 suites pass cleanly.
 3. Review `docs/STATUS.md` and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017).
-4. M2 in progress; next: observe the first Actions run (workflow in `.github/workflows/rules.yml` exists, blocked by a GitHub billing issue), real sample hashes when the Android app is ready; then before M4: unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration.
+4. M2 in progress; next: observe the first Actions run (workflow in `.github/workflows/rules.yml` exists, blocked by a GitHub billing issue), real sample hashes when the Android app is ready; then before M4: offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration.

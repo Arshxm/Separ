@@ -43,7 +43,8 @@ sealed interface YaraRunResult {
         val elapsedSeconds: Int,
         val namedEntries: List<String>,
         val partialMatches: List<RawYaraMatch>,
-        val requestedThreads: Int?
+        val requestedThreads: Int?,
+        val unscannedEntries: List<UnscannedEntry> = emptyList()
     ) : YaraRunResult
 
     data class Failed(

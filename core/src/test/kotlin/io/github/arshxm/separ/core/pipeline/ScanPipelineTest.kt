@@ -16,10 +16,12 @@ import io.github.arshxm.separ.core.signing.SignatureInspector
 import io.github.arshxm.separ.core.yara.FakeYaraScanner
 import io.github.arshxm.separ.core.yara.RawPatternMatch
 import io.github.arshxm.separ.core.yara.RawYaraMatch
+import io.github.arshxm.separ.core.yara.UnscannedEntry
 import io.github.arshxm.separ.core.yara.YaraMetaEntry
 import io.github.arshxm.separ.core.yara.YaraMetaValue
 import io.github.arshxm.separ.core.yara.YaraRunResult
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -732,5 +734,115 @@ class ScanPipelineTest {
 
         val manifestStreamText = fakeScanner.lastScannedEntries.last().openStream().bufferedReader().readText()
         assertTrue(manifestStreamText.contains("<!-- Reconstructed AndroidManifest.xml"))
+    }
+
+    @Test
+    fun `test pipeline YARA Completed emits yara-unscanned-entries when unscannedEntries is non-empty`() {
+        val zipBytes = ZipFixtureBuilder.createStandardZip(
+            listOf(
+                "AndroidManifest.xml" to createAxmlBytes(),
+                "classes.dex" to "dex1".toByteArray()
+            )
+        )
+        val fakeScanner = FakeYaraScanner(
+            YaraRunResult.Completed(
+                matches = emptyList(),
+                unscannedEntries = listOf(
+                    UnscannedEntry("classes2.dex", "os error 32"),
+                    UnscannedEntry("assets/locked\u001B.bin", "os error 5")
+                )
+            )
+        )
+
+        val report = ScanPipeline.scan(
+            source = ByteArrayApkSource("yara_unscanned_completed.apk", zipBytes),
+            rules = emptyList(),
+            yaraScanner = fakeScanner
+        )
+
+        val unscannedFinding = report.findings.firstOrNull { it.id == "yara-unscanned-entries" }
+        assertNotNull(unscannedFinding)
+        assertEquals(Source.HEURISTIC, unscannedFinding!!.source)
+        assertEquals(Severity.INFO, unscannedFinding.severity)
+        assertEquals(Confidence.MEDIUM, unscannedFinding.confidence)
+        assertEquals("", unscannedFinding.location)
+        assertEquals("2 unscanned files: assets/locked\\u001b.bin, classes2.dex", unscannedFinding.evidence)
+        assertEquals(
+            "YARA rules could not check some files in this app, so results for those files are missing. This is a reason to look, not a conclusion.",
+            unscannedFinding.explanation
+        )
+        assertTrue(unscannedFinding.references.isEmpty())
+
+        // Verify JSON schema remains unchanged
+        val jsonText = SeparJson.compact.encodeToString(report)
+        val jsonKeys = SeparJson.compact.parseToJsonElement(jsonText).jsonObject.keys
+        assertEquals(setOf("reportVersion", "toolVersion", "apk", "findings"), jsonKeys)
+        assertFalse(jsonText.contains("yaraOutcome"))
+        assertFalse(jsonText.contains("unscannedEntries"))
+    }
+
+    @Test
+    fun `test pipeline YARA Timeout emits yara-unscanned-entries alongside yara-scan-timeout in deterministic order`() {
+        val zipBytes = ZipFixtureBuilder.createStandardZip(
+            listOf(
+                "AndroidManifest.xml" to createAxmlBytes(),
+                "classes.dex" to "dex1".toByteArray()
+            )
+        )
+        val infoHighYamlFindingRule = YamlRuleLoader.loadRulesFromDirectory(
+            listOf(File("rules/yaml"), File("../rules/yaml")).first { it.isDirectory }
+        ).filter { it.id == "vuln-debuggable" }
+
+        val fakeScanner = FakeYaraScanner(
+            YaraRunResult.Timeout(
+                elapsedSeconds = 20,
+                namedEntries = listOf("classes.dex", "classes2.dex"),
+                partialMatches = emptyList(),
+                requestedThreads = 2,
+                unscannedEntries = listOf(UnscannedEntry("lib/arm64-v8a/locked.so", "os error 32"))
+            )
+        )
+
+        val report = ScanPipeline.scan(
+            source = ByteArrayApkSource("yara_unscanned_timeout.apk", zipBytes),
+            rules = infoHighYamlFindingRule,
+            yaraScanner = fakeScanner
+        )
+
+        val ids = report.findings.map { it.id }
+        assertEquals(listOf("vuln-debuggable", "yara-scan-timeout", "yara-unscanned-entries"), ids)
+
+        val unscannedFinding = report.findings.first { it.id == "yara-unscanned-entries" }
+        assertEquals("1 unscanned file: lib/arm64-v8a/locked.so", unscannedFinding.evidence)
+    }
+
+    @Test
+    fun `test pipeline does not emit yara-unscanned-entries when unscannedEntries is empty`() {
+        val zipBytes = ZipFixtureBuilder.createStandardZip(
+            listOf("AndroidManifest.xml" to createAxmlBytes())
+        )
+
+        val completedReport = ScanPipeline.scan(
+            source = ByteArrayApkSource("yara_clean_completed.apk", zipBytes),
+            rules = emptyList(),
+            yaraScanner = FakeYaraScanner(YaraRunResult.Completed(matches = emptyList(), unscannedEntries = emptyList()))
+        )
+        assertTrue(completedReport.findings.none { it.id == "yara-unscanned-entries" })
+
+        val timeoutReport = ScanPipeline.scan(
+            source = ByteArrayApkSource("yara_clean_timeout.apk", zipBytes),
+            rules = emptyList(),
+            yaraScanner = FakeYaraScanner(
+                YaraRunResult.Timeout(
+                    elapsedSeconds = 10,
+                    namedEntries = emptyList(),
+                    partialMatches = emptyList(),
+                    requestedThreads = null,
+                    unscannedEntries = emptyList()
+                )
+            )
+        )
+        assertTrue(timeoutReport.findings.any { it.id == "yara-scan-timeout" })
+        assertTrue(timeoutReport.findings.none { it.id == "yara-unscanned-entries" })
     }
 }
