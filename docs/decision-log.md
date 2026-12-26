@@ -1412,6 +1412,17 @@ The following items remain unverified engineering proposals or platform limits p
   - Historical entries in `docs/decision-log.md` (`883`, `960`, `1376`, `1385`, `1398`) and `docs/STATUS.md` (`11`, `18`, `45`, `72`, `100`, `102`, `443`) reference `hash` as required in `Context.md` section 5 or mention placeholder hashes on the 3 seed rules.
 - Still open: real sample hashes (when the Android app is ready), no corpus or false-positive testing, and the true-positive CI check from `Context.md` section 6 has no hashes to use yet.
 
+### Addendum (2026-12-26, docs aligned on optional hash)
+- Reviewer recommendation (not a decision): aligned contributor-facing docs with the 2026-12-13 and 2026-12-23 decisions that `YaraRuleLinter` does not require `hash` and the 3 seed rules carry no `hash` line.
+- Files edited:
+  - `Context.md` (section 5): moved `hash` out of the required `meta` list into optional (`hash` added when available, needed by the planned true-positive CI check in section 6 once it exists) and marked `hash = "<sha256>"` in the YARA example with an optional comment.
+  - `CONTRIBUTING.md`: added explicit sentence listing the 8 linter-enforced `YaraRuleLinter.REQUIRED_META_KEYS` (`author`, `title`, `explanation`, `severity`, `confidence`, `date`, `description`, `reference`) and stating `hash` is optional.
+- Places left as is:
+  - `.github/PULL_REQUEST_TEMPLATE.md` (`15`: "Sample hashes or references provided") and `.github/ISSUE_TEMPLATE/rule_request.md` (`12, 14`: "Sample SHA-256 hashes or report links") already allow references/report links rather than requiring `hash`; `PULL_REQUEST_TEMPLATE.md` (`14`) references `Context.md` section 5, which now marks `hash` optional.
+  - `Context.md` section 6 (`150`, `155`, `160`) describes the planned PR flow, true-positive CI test, and rule requests.
+  - Historical entries in `docs/decision-log.md` and `docs/STATUS.md` record what was true when written.
+- Still open: real sample hashes when the Android app is ready, the planned true-positive CI check (`Context.md` section 6) is not built yet, and there is no corpus or false-positive testing.
+
 
 
 

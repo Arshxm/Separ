@@ -7,12 +7,21 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M2: YARA Integration (In Progress)**
-- **Current Step:** **Seed rule placeholder hashes dropped (2026-12-23)**
-- **Next Step:** **Observe the first Actions run (blocked by a GitHub billing issue, workflow still never run), real sample hashes when the Android app is ready; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
+- **Current Step:** **Docs aligned on optional hash (2026-12-26)**
+- **Next Step:** **Observe the first Actions run (blocked by a GitHub billing issue), real sample hashes when the Android app is ready; then before M4: :core sanitization, unscannedEntries finding, offset-convention note, author-display ADR (include YAML `author` schema support), app/ package migration**
 
 ---
 
 ## What Is Done
+
+### Docs aligned on optional hash (2026-12-26)
+- Aligned contributor docs with the 2026-12-13 and 2026-12-23 decisions (reviewer recommendation, not a decision; see ADR 0019 Addendum 2026-12-26):
+  - `Context.md` (section 5): moved `hash` from required to optional (`hash` added when available) and annotated `hash = "<sha256>"` in the YARA example as optional.
+  - `CONTRIBUTING.md`: added explicit sentence listing `YaraRuleLinter.REQUIRED_META_KEYS` (`author`, `title`, `explanation`, `severity`, `confidence`, `date`, `description`, `reference`) and marking `hash` optional.
+  - Left `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/rule_request.md`, `Context.md` section 6, and historical entries in `docs/decision-log.md` and `docs/STATUS.md` as is.
+- Verification (`Observed (agent-run, 2026-12-26)`): all edited files kept `CR=0` and `BOM=0`; `Select-String -Pattern 'hash'` over `Context.md` and `CONTRIBUTING.md` matched only the updated optional-hash / section-6 lines.
+- Still open: real sample hashes when the Android app is ready, true-positive CI check (`Context.md` section 6) not built, no corpus or false-positive testing.
+- Gradle test suite unchanged at **203 tests passing across 20 test suites with 0 failures, 0 errors, and 0 skipped** (not re-run; docs-only step).
 
 ### Seed rule placeholder hashes dropped (2026-12-23)
 - Removed the placeholder `hash = "..."` line (and its trailing comment) from all 3 seed rules under `rules/yara/dex/` (`android_loads_code_at_runtime.yar`, `android_loads_dex_from_memory.yar`, `android_runs_shell_commands.yar`) per developer decision (2026-12-23); no other lines changed.

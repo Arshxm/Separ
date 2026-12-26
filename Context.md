@@ -101,7 +101,7 @@ Known limitation: packers and encrypted loaders defeat stage-1 string rules. Fut
 
 ## 5. Rule formats
 
-**YARA** (community-contributed): required `meta` fields: `author`, `date`, `description`, `reference`, `hash` (sample SHA-256s), `severity`, `confidence`, `family` (optional).
+**YARA** (community-contributed): required `meta` fields: `author`, `date`, `description`, `reference`, `severity`, `confidence`; optional: `hash` (sample SHA-256s, added when available; the planned true-positive CI check in section 6 will need them once it exists), `family`.
 
 ```yara
 rule Android_Example_Loader
@@ -111,7 +111,7 @@ rule Android_Example_Loader
         date = "YYYY-MM-DD"
         description = "..."
         reference = "..."
-        hash = "<sha256>"
+        hash = "<sha256>" // optional: sample SHA-256, added when available
         severity = "suspicious"
         confidence = "medium"
     strings:
