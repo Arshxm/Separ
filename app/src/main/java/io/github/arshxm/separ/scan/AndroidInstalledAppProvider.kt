@@ -9,6 +9,7 @@ import android.content.res.AssetManager
 import android.os.Build
 import io.github.arshxm.separ.core.rules.YamlRule
 import io.github.arshxm.separ.core.rules.YamlRuleLoader
+import java.util.Locale
 
 /**
  * Thin Android framework bridge for extracting installed-app metadata via [PackageManager]
@@ -94,6 +95,30 @@ object AndroidInstalledAppProvider {
         return extractMetadata(packageInfo, launcherActivities)
     }
 
+    fun listInstalledAppSummaries(packageManager: PackageManager): List<InstalledAppSummary> {
+        val packages = getInstalledPackagesWithFlags(packageManager, 0L)
+        return packages
+            .map { info ->
+                val appInfo = info.applicationInfo
+                val appFlags = appInfo?.flags ?: 0
+                val rawLabel = appInfo?.loadLabel(packageManager)?.toString()?.trim()
+                val appLabel = rawLabel?.takeIf { it.isNotEmpty() } ?: info.packageName
+                InstalledAppSummary(
+                    packageName = info.packageName,
+                    appLabel = appLabel,
+                    versionName = info.versionName,
+                    versionCode = info.longVersionCode,
+                    isSystemApp = (appFlags and ApplicationInfo.FLAG_SYSTEM) != 0
+                )
+            }
+            .sortedWith(
+                compareBy<InstalledAppSummary>(
+                    { it.appLabel.lowercase(Locale.ROOT) },
+                    { it.packageName }
+                )
+            )
+    }
+
     fun listInstalledApps(
         packageManager: PackageManager,
         includeSystemApps: Boolean = false
@@ -161,11 +186,18 @@ object AndroidInstalledAppProvider {
     }
 
     private fun getInstalledPackagesCompat(packageManager: PackageManager): List<PackageInfo> {
+        return getInstalledPackagesWithFlags(packageManager, PACKAGE_QUERY_FLAGS)
+    }
+
+    private fun getInstalledPackagesWithFlags(
+        packageManager: PackageManager,
+        flags: Long
+    ): List<PackageInfo> {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            packageManager.getInstalledPackages(PackageManager.PackageInfoFlags.of(PACKAGE_QUERY_FLAGS))
+            packageManager.getInstalledPackages(PackageManager.PackageInfoFlags.of(flags))
         } else {
             @Suppress("DEPRECATION")
-            packageManager.getInstalledPackages(PACKAGE_QUERY_FLAGS.toInt())
+            packageManager.getInstalledPackages(flags.toInt())
         }
     }
 }

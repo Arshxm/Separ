@@ -35,6 +35,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,12 +47,17 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.github.arshxm.separ.R
 import io.github.arshxm.separ.core.model.SeparVersion
+import io.github.arshxm.separ.ui.report.InstalledAppReport
+import io.github.arshxm.separ.ui.report.ReportScreen
+import io.github.arshxm.separ.ui.scan.InstalledAppsScreen
 import io.github.arshxm.separ.ui.theme.SeparTheme
 
 @Composable
 fun SeparApp() {
     var selectedDestination by rememberSaveable { mutableStateOf(SeparDestination.SCAN) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showInstalledApps by rememberSaveable { mutableStateOf(false) }
+    var currentReport by remember { mutableStateOf<InstalledAppReport?>(null) }
     var expandTechnicalDetailsByDefault by rememberSaveable { mutableStateOf(true) }
 
     if (showSettings) {
@@ -59,6 +65,26 @@ fun SeparApp() {
             expandTechnicalDetailsByDefault = expandTechnicalDetailsByDefault,
             onExpandTechnicalDetailsChange = { expandTechnicalDetailsByDefault = it },
             onBack = { showSettings = false }
+        )
+        return
+    }
+
+    val report = currentReport
+    if (report != null) {
+        ReportScreen(
+            report = report,
+            expandTechnicalDetailsByDefault = expandTechnicalDetailsByDefault,
+            onBack = { currentReport = null }
+        )
+        return
+    }
+
+    if (showInstalledApps) {
+        InstalledAppsScreen(
+            onBack = { showInstalledApps = false },
+            onScanComplete = { summary, scanResult ->
+                currentReport = InstalledAppReport(summary = summary, scanResult = scanResult)
+            }
         )
         return
     }
@@ -91,7 +117,8 @@ fun SeparApp() {
                     selectedDestination = selectedDestination,
                     useCompactBottomBar = false,
                     onSelectDestination = { selectedDestination = it },
-                    onOpenSettings = { showSettings = true }
+                    onOpenSettings = { showSettings = true },
+                    onOpenInstalledApps = { showInstalledApps = true }
                 )
             }
         } else {
@@ -99,7 +126,8 @@ fun SeparApp() {
                 selectedDestination = selectedDestination,
                 useCompactBottomBar = true,
                 onSelectDestination = { selectedDestination = it },
-                onOpenSettings = { showSettings = true }
+                onOpenSettings = { showSettings = true },
+                onOpenInstalledApps = { showInstalledApps = true }
             )
         }
     }
@@ -111,7 +139,8 @@ private fun SeparMainScaffold(
     selectedDestination: SeparDestination,
     useCompactBottomBar: Boolean,
     onSelectDestination: (SeparDestination) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenInstalledApps: () -> Unit
 ) {
     val horizontalMargin = if (useCompactBottomBar) 16.dp else 24.dp
 
@@ -170,7 +199,7 @@ private fun SeparMainScaffold(
                 .widthIn(max = 700.dp)
         ) {
             when (selectedDestination) {
-                SeparDestination.SCAN -> ScanPlaceholderScreen()
+                SeparDestination.SCAN -> ScanPlaceholderScreen(onOpenInstalledApps = onOpenInstalledApps)
                 SeparDestination.REPORTS -> ReportsPlaceholderScreen()
                 SeparDestination.RULES -> RulesPlaceholderScreen()
             }
@@ -179,7 +208,9 @@ private fun SeparMainScaffold(
 }
 
 @Composable
-private fun ScanPlaceholderScreen() {
+private fun ScanPlaceholderScreen(
+    onOpenInstalledApps: () -> Unit
+) {
     Text(
         text = "Scan",
         style = MaterialTheme.typography.titleLarge,
@@ -196,13 +227,15 @@ private fun ScanPlaceholderScreen() {
     ScanActionRow(
         iconRes = R.drawable.ic_apps_24,
         title = "Scan installed apps",
-        supportingText = "Check installed apps via PackageManager (ready for Step 3 wiring)."
+        supportingText = "Browse installed apps and check manifest metadata and signing rules.",
+        onClick = onOpenInstalledApps
     )
     Spacer(modifier = Modifier.height(12.dp))
     ScanActionRow(
         iconRes = R.drawable.ic_apk_file_24,
         title = "Pick an APK file",
-        supportingText = "Choose an APK file from device storage (ready for Step 4 wiring)."
+        supportingText = "Choose an APK file from device storage (ready for Step 4 wiring).",
+        onClick = null
     )
 
     Spacer(modifier = Modifier.height(24.dp))
@@ -217,41 +250,90 @@ private fun ScanPlaceholderScreen() {
 private fun ScanActionRow(
     @DrawableRes iconRes: Int,
     title: String,
-    supportingText: String
+    supportingText: String,
+    onClick: (() -> Unit)?
 ) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-    ) {
-        Row(
+    val enabled = onClick != null
+    val titleColor = if (enabled) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val iconTint = if (enabled) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                .heightIn(min = 64.dp)
         ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(24.dp)
+            ScanActionRowContent(
+                iconRes = iconRes,
+                title = title,
+                supportingText = supportingText,
+                titleColor = titleColor,
+                iconTint = iconTint
             )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = supportingText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        }
+    } else {
+        Surface(
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+        ) {
+            ScanActionRowContent(
+                iconRes = iconRes,
+                title = title,
+                supportingText = supportingText,
+                titleColor = titleColor,
+                iconTint = iconTint
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScanActionRowContent(
+    @DrawableRes iconRes: Int,
+    title: String,
+    supportingText: String,
+    titleColor: androidx.compose.ui.graphics.Color,
+    iconTint: androidx.compose.ui.graphics.Color
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(24.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = titleColor
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = supportingText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

@@ -7,12 +7,26 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M4: Android App (In Progress)** *(M2's remaining external blockers—GitHub Actions billing and real sample hashes—stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M4 Step 3a: Installed-app scan plumbing and Step 2 polish (2026-12-26)**
-- **Next Step:** **M4 Step 3b: Installed-apps list UI, Report screen, and Finding detail sheet**
+- **Current Step:** **M4 Step 3b: Installed-apps list UI, Report screen, and Finding detail sheet (2026-12-26)**
+- **Next Step:** **M4 Step 4: APK file picker (full :core ScanPipeline + WorkManager)**
 
 ---
 
 ## What Is Done
+
+### M4 Step 3b: Installed-apps list UI, Report screen, and Finding detail sheet (2026-12-26)
+- **Reviewer recommendation (not a decision):** implemented the installed-apps picker, report view, and finding detail sheet in `:app` with zero new Gradle dependencies:
+  - Added pure-Kotlin `InstalledAppSummary` (`app/src/main/java/io/github/arshxm/separ/scan/InstalledAppSummary.kt`) and `AndroidInstalledAppProvider.listInstalledAppSummaries(packageManager)` using `getInstalledPackages` with flags `0L` (sorted by `appLabel.lowercase(Locale.ROOT)`, then `packageName`), loading full `PackageInfo` only for the selected package on scan.
+  - Added pure-Kotlin UI filtering/counting helpers in `app/src/main/java/io/github/arshxm/separ/ui/scan/InstalledAppUiLogic.kt` (`filterInstalledApps`, `filterFindingsBySeverity`, `countFindingsBySeverity`, `formatVersionSummary`) and 7 Material vector drawables under `app/src/main/res/drawable/` (`ic_info_24`, `ic_warning_24`, `ic_error_24`, `ic_expand_more_24`, `ic_expand_less_24`, `ic_close_24`, `ic_copy_24`).
+  - Added `InstalledAppsScreen.kt`: off-main-thread summary loading (`Dispatchers.IO`), search by app or package name, "Show system apps" toggle (off by default), subtle "System" tag, and off-main-thread single-app scan (`InstalledAppRuleRunner.scan`).
+  - Added `ReportScreen.kt` + `SeverityDisplay.kt` + `FindingDetailSheet.kt`: calm header with honest installed-app scope note, severity filter chips (`All`, `Malicious`, `Suspicious`, `Info`) with `SeparTheme.severityColors`, findings in `FindingOrder` order, honest empty states, footer `"Severity describes the rule, not the app."`, and a `ModalBottomSheet` showing Level 1 (`title`, `explanation`, severity + confidence badges) and collapsible Level 2 (`Technical details` initialized from Settings `expandTechnicalDetailsByDefault`, showing Rule ID, Source, Confidence, Location, monospace Evidence with copy button, `Author` only when non-null per ADR 0020, and References).
+  - Wired Scan -> InstalledApps -> Report -> Settings navigation and `BackHandler` in `SeparApp.kt` while keeping "Pick an APK file" as the calm stub for M4 Step 4.
+  - Added `InstalledAppUiLogicTest.kt` (3 pure JVM unit tests covering `filterInstalledApps`, `filterFindingsBySeverity`, and `countFindingsBySeverity`).
+- Verification (`Observed (agent-run, 2026-12-26)`):
+  - `.\gradlew.bat :app:assembleDebug :app:compileDebugAndroidTestKotlin --rerun-tasks` passed.
+  - `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks` passed.
+  - `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks` ran `1` test (`0` skipped, `0` failures, `0` errors).
+- Automated Gradle test suite: **241 unit tests passing across 24 test suites (`:core`: 212 across 19 suites, `:cli`: 16 in `SeparCliTest`, `:app`: 13 across `CoreLinkageTest`, `SeparThemeTokensTest`, `InstalledPackageMapperTest`, and `InstalledAppUiLogicTest`) + 1 `yaraIntegrationTest` with 0 failures, 0 errors, and 0 skipped.**
 
 ### M4 Step 3a: Installed-app scan plumbing and Step 2 polish (2026-12-26)
 - **Reviewer recommendation (not a decision):** completed Step 2 UI polish and implemented pure-Kotlin + thin-Android installed-app scan plumbing in `:app`:
@@ -605,6 +619,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `.\gradlew.bat test` to verify all 238 existing unit tests across 23 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly.
+2. Run `.\gradlew.bat test` to verify all 241 existing unit tests across 24 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly.
 3. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017, ADR 0020).
-4. M4 Step 3b next: Installed-apps list UI, Report screen, and Finding detail sheet; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.
+4. M4 Step 4 next: APK file picker (full `:core` `ScanPipeline` + `WorkManager`); M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.
