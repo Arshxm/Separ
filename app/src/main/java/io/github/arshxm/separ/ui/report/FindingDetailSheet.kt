@@ -57,7 +57,7 @@ fun FindingDetailSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val context = LocalContext.current
-    var technicalExpanded by remember(finding.id, finding.location, expandTechnicalDetailsByDefault) {
+    var technicalExpanded by remember(finding.id, finding.location, finding.evidence, expandTechnicalDetailsByDefault) {
         mutableStateOf(expandTechnicalDetailsByDefault)
     }
     var evidenceCopied by remember(finding.id, finding.location, finding.evidence) {

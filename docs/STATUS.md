@@ -7,12 +7,27 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M4: Android App (In Progress)** *(M2's remaining external blockers—GitHub Actions billing and real sample hashes—stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M4 Step 3b: Installed-apps list UI, Report screen, and Finding detail sheet (2026-12-26)**
-- **Next Step:** **M4 Step 4: APK file picker (full :core ScanPipeline + WorkManager)**
+- **Current Step:** **M4 Step 4: APK file picker, ScanPipeline + WorkManager integration, and unified Report screen (2026-12-27)**
+- **Next Step:** **M4 Step 5: Reports persistence (Room) and JSON share/export**
 
 ---
 
 ## What Is Done
+
+### M4 Step 4: APK file picker, ScanPipeline + WorkManager integration, and unified Report screen (2026-12-27)
+- **Reviewer recommendation (not a decision):** implemented SAF APK picking, background `:core` `ScanPipeline` execution via WorkManager, stage-progress UI, and a unified report model/screen in `:app`:
+  - Step 3b polish: added `finding.evidence` to the `remember(...)` key for `technicalExpanded` in `FindingDetailSheet.kt` and removed the no-op `Spacer(Modifier.height(0.dp))` in `InstalledAppsScreen.kt`.
+  - Added `androidx.work:work-runtime-ktx:2.11.2` to `gradle/libs.versions.toml` and `app/build.gradle.kts` (no other new dependencies).
+  - Added pure-Kotlin `ApkScanProgressModel` (`app/src/main/java/io/github/arshxm/separ/scan/ApkScanProgressModel.kt`) mapping `:core` `ScanStage` updates to ordered checklist states (`WAITING`, `RUNNING`, `DONE`, `SKIPPED`, marking `Running YARA rules` as `SKIPPED` while `yaraScanner = null`).
+  - Added `ApkScanWorker` (`CoroutineWorker` in `app/src/main/java/io/github/arshxm/separ/scan/ApkScanWorker.kt`): copies the SAF `content://` stream into a private `cacheDir/separ-scans/` `.apk` file (respecting cancellation and deleting the temp `.apk` in `finally`), loads bundled YAML rules from assets, runs `ScanPipeline.scan(..., yaraScanner = null)`, writes `SeparJson.compact` output to a private cache JSON path (avoiding WorkManager's 10 KB `Data` limit), and passes parsed package/version metadata in output `Data`.
+  - Generalized `ReportScreen` via pure-Kotlin `SeparReportUiModel` (`app/src/main/java/io/github/arshxm/separ/ui/report/SeparReportModel.kt`) to display both installed-app reports and APK file reports (with SHA-256, `FindingOrder`, severity filter chips, honest scope notes, and `FindingDetailSheet` wired to Settings `expandTechnicalDetailsByDefault`).
+  - Added `ApkScanProgressScreen.kt` (observing `WorkManager.getWorkInfoByIdFlow(workId)`, showing stage checklist, `LinearProgressIndicator`, Cancel + `BackHandler`, error recovery, and report transition) plus `ic_check_24` / `ic_radio_button_unchecked_24` vector drawables, and wired `"Pick an APK file"` via `ActivityResultContracts.OpenDocument()` in `SeparApp.kt`.
+  - Added `ApkScanProgressModelTest.kt` (3 pure JVM unit tests covering stage checklist transitions, progress fractions, parsed APK `ScanReport` mapping, and malformed-manifest APK `ScanReport` mapping).
+- Verification (`Observed (agent-run, 2026-12-27)`):
+  - `.\gradlew.bat :app:assembleDebug :app:compileDebugAndroidTestKotlin --rerun-tasks` passed.
+  - `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks` passed.
+  - `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks` ran `1` test (`0` skipped, `0` failures, `0` errors).
+- Automated Gradle test suite: **244 unit tests passing across 25 test suites (`:core`: 212 across 19 suites, `:cli`: 16 in `SeparCliTest`, `:app`: 16 across `CoreLinkageTest`, `SeparThemeTokensTest`, `InstalledPackageMapperTest`, `InstalledAppUiLogicTest`, and `ApkScanProgressModelTest`) + 1 `yaraIntegrationTest` with 0 failures, 0 errors, and 0 skipped.**
 
 ### M4 Step 3b: Installed-apps list UI, Report screen, and Finding detail sheet (2026-12-26)
 - **Reviewer recommendation (not a decision):** implemented the installed-apps picker, report view, and finding detail sheet in `:app` with zero new Gradle dependencies:
@@ -619,6 +634,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `.\gradlew.bat test` to verify all 241 existing unit tests across 24 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly.
+2. Run `.\gradlew.bat test` to verify all 244 existing unit tests across 25 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly.
 3. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017, ADR 0020).
-4. M4 Step 4 next: APK file picker (full `:core` `ScanPipeline` + `WorkManager`); M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.
+4. M4 Step 5 next: Reports persistence (Room) and JSON share/export; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.

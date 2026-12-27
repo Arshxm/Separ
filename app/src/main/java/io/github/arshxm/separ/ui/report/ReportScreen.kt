@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -45,36 +46,28 @@ import io.github.arshxm.separ.R
 import io.github.arshxm.separ.core.model.Finding
 import io.github.arshxm.separ.core.model.Severity
 import io.github.arshxm.separ.core.pipeline.FindingOrder
-import io.github.arshxm.separ.scan.InstalledAppScanResult
-import io.github.arshxm.separ.scan.InstalledAppSummary
 import io.github.arshxm.separ.ui.scan.countFindingsBySeverity
 import io.github.arshxm.separ.ui.scan.filterFindingsBySeverity
-import io.github.arshxm.separ.ui.scan.formatVersionSummary
 import io.github.arshxm.separ.ui.theme.SeparEvidenceTextStyle
-
-data class InstalledAppReport(
-    val summary: InstalledAppSummary,
-    val scanResult: InstalledAppScanResult
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportScreen(
-    report: InstalledAppReport,
+    report: SeparReportUiModel,
     expandTechnicalDetailsByDefault: Boolean,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
 
-    var selectedSeverities by remember(report.scanResult.packageName, report.scanResult.versionCode) {
+    var selectedSeverities by remember(report.title, report.subtitlePackageOrFile, report.sha256) {
         mutableStateOf(emptySet<Severity>())
     }
-    var selectedFinding by remember(report.scanResult.packageName, report.scanResult.versionCode) {
+    var selectedFinding by remember(report.title, report.subtitlePackageOrFile, report.sha256) {
         mutableStateOf<Finding?>(null)
     }
 
-    val allFindings = remember(report.scanResult.findings) {
-        FindingOrder.sort(report.scanResult.findings)
+    val allFindings = remember(report.findings) {
+        FindingOrder.sort(report.findings)
     }
     val severityCounts = remember(allFindings) {
         countFindingsBySeverity(allFindings)
@@ -89,7 +82,7 @@ fun ReportScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = report.summary.appLabel,
+                        text = report.title,
                         style = MaterialTheme.typography.headlineSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -125,21 +118,33 @@ fun ReportScreen(
                 item(key = "header") {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = report.scanResult.packageName,
+                            text = report.subtitlePackageOrFile,
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 textDirection = TextDirection.Ltr
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = formatVersionSummary(
-                                report.scanResult.versionName,
-                                report.scanResult.versionCode
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (report.versionSummary != null) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = report.versionSummary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (report.sha256 != null) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            SelectionContainer {
+                                Text(
+                                    text = "SHA-256 ${report.sha256}",
+                                    style = SeparEvidenceTextStyle.copy(
+                                        textDirection = TextDirection.Ltr
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.height(12.dp))
                         Surface(
                             shape = MaterialTheme.shapes.small,
@@ -147,7 +152,7 @@ fun ReportScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "Installed-app mode checks manifest metadata and signing certificate against bundled YAML rules. Full APK, DEX, and YARA inspection is available when scanning an APK file.",
+                                text = report.scopeNote,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(12.dp)

@@ -1,6 +1,9 @@
 package io.github.arshxm.separ.ui
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,25 +43,82 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.workDataOf
 import io.github.arshxm.separ.R
 import io.github.arshxm.separ.core.model.SeparVersion
-import io.github.arshxm.separ.ui.report.InstalledAppReport
+import io.github.arshxm.separ.scan.ApkScanWorker
+import io.github.arshxm.separ.scan.resolveApkDisplayName
 import io.github.arshxm.separ.ui.report.ReportScreen
+import io.github.arshxm.separ.ui.report.SeparReportUiModel
+import io.github.arshxm.separ.ui.scan.ApkScanProgressScreen
 import io.github.arshxm.separ.ui.scan.InstalledAppsScreen
 import io.github.arshxm.separ.ui.theme.SeparTheme
+import java.io.File
+import java.util.UUID
+
+private enum class ReportReturnTarget {
+    SCAN,
+    INSTALLED_APPS
+}
 
 @Composable
 fun SeparApp() {
+    val context = LocalContext.current
     var selectedDestination by rememberSaveable { mutableStateOf(SeparDestination.SCAN) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showInstalledApps by rememberSaveable { mutableStateOf(false) }
-    var currentReport by remember { mutableStateOf<InstalledAppReport?>(null) }
+    var activeWorkIdString by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeApkDisplayName by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeOutputReportPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var reportReturnTarget by rememberSaveable { mutableStateOf(ReportReturnTarget.SCAN) }
+    var currentReport by remember { mutableStateOf<SeparReportUiModel?>(null) }
     var expandTechnicalDetailsByDefault by rememberSaveable { mutableStateOf(true) }
+
+    val launchApkScan: (Uri) -> Unit = { uri ->
+        val displayName = resolveApkDisplayName(context.contentResolver, uri)
+        val scansDir = File(context.cacheDir, "separ-scans").apply { mkdirs() }
+        val outputPath = File(scansDir, "report-${UUID.randomUUID()}.json").absolutePath
+        val inputData = workDataOf(
+            ApkScanWorker.KEY_APK_URI to uri.toString(),
+            ApkScanWorker.KEY_DISPLAY_NAME to displayName,
+            ApkScanWorker.KEY_OUTPUT_REPORT_PATH to outputPath
+        )
+        val request = OneTimeWorkRequestBuilder<ApkScanWorker>()
+            .setInputData(inputData)
+            .build()
+        WorkManager.getInstance(context).enqueue(request)
+        activeWorkIdString = request.id.toString()
+        activeApkDisplayName = displayName
+        activeOutputReportPath = outputPath
+    }
+
+    val apkPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            launchApkScan(uri)
+        }
+    }
+
+    val openApkPicker: () -> Unit = {
+        apkPickerLauncher.launch(
+            arrayOf("application/vnd.android.package-archive", "application/octet-stream")
+        )
+    }
+
+    val clearActiveApkScan: () -> Unit = {
+        activeWorkIdString = null
+        activeApkDisplayName = null
+        activeOutputReportPath = null
+    }
 
     if (showSettings) {
         SettingsScreen(
@@ -74,7 +134,33 @@ fun SeparApp() {
         ReportScreen(
             report = report,
             expandTechnicalDetailsByDefault = expandTechnicalDetailsByDefault,
-            onBack = { currentReport = null }
+            onBack = {
+                currentReport = null
+                if (reportReturnTarget == ReportReturnTarget.SCAN) {
+                    showInstalledApps = false
+                }
+            }
+        )
+        return
+    }
+
+    val activeWorkId = activeWorkIdString?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+    val activeReportPath = activeOutputReportPath
+    if (activeWorkId != null && activeReportPath != null) {
+        ApkScanProgressScreen(
+            workId = activeWorkId,
+            displayName = activeApkDisplayName ?: "selected.apk",
+            outputReportPath = activeReportPath,
+            onCancel = clearActiveApkScan,
+            onScanComplete = { apkReport ->
+                clearActiveApkScan()
+                reportReturnTarget = ReportReturnTarget.SCAN
+                currentReport = apkReport
+            },
+            onPickAnother = {
+                clearActiveApkScan()
+                openApkPicker()
+            }
         )
         return
     }
@@ -83,7 +169,8 @@ fun SeparApp() {
         InstalledAppsScreen(
             onBack = { showInstalledApps = false },
             onScanComplete = { summary, scanResult ->
-                currentReport = InstalledAppReport(summary = summary, scanResult = scanResult)
+                reportReturnTarget = ReportReturnTarget.INSTALLED_APPS
+                currentReport = SeparReportUiModel.fromInstalledApp(summary, scanResult)
             }
         )
         return
@@ -118,7 +205,8 @@ fun SeparApp() {
                     useCompactBottomBar = false,
                     onSelectDestination = { selectedDestination = it },
                     onOpenSettings = { showSettings = true },
-                    onOpenInstalledApps = { showInstalledApps = true }
+                    onOpenInstalledApps = { showInstalledApps = true },
+                    onOpenApkPicker = openApkPicker
                 )
             }
         } else {
@@ -127,7 +215,8 @@ fun SeparApp() {
                 useCompactBottomBar = true,
                 onSelectDestination = { selectedDestination = it },
                 onOpenSettings = { showSettings = true },
-                onOpenInstalledApps = { showInstalledApps = true }
+                onOpenInstalledApps = { showInstalledApps = true },
+                onOpenApkPicker = openApkPicker
             )
         }
     }
@@ -140,7 +229,8 @@ private fun SeparMainScaffold(
     useCompactBottomBar: Boolean,
     onSelectDestination: (SeparDestination) -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenInstalledApps: () -> Unit
+    onOpenInstalledApps: () -> Unit,
+    onOpenApkPicker: () -> Unit
 ) {
     val horizontalMargin = if (useCompactBottomBar) 16.dp else 24.dp
 
@@ -199,7 +289,10 @@ private fun SeparMainScaffold(
                 .widthIn(max = 700.dp)
         ) {
             when (selectedDestination) {
-                SeparDestination.SCAN -> ScanPlaceholderScreen(onOpenInstalledApps = onOpenInstalledApps)
+                SeparDestination.SCAN -> ScanPlaceholderScreen(
+                    onOpenInstalledApps = onOpenInstalledApps,
+                    onOpenApkPicker = onOpenApkPicker
+                )
                 SeparDestination.REPORTS -> ReportsPlaceholderScreen()
                 SeparDestination.RULES -> RulesPlaceholderScreen()
             }
@@ -209,7 +302,8 @@ private fun SeparMainScaffold(
 
 @Composable
 private fun ScanPlaceholderScreen(
-    onOpenInstalledApps: () -> Unit
+    onOpenInstalledApps: () -> Unit,
+    onOpenApkPicker: () -> Unit
 ) {
     Text(
         text = "Scan",
@@ -234,8 +328,8 @@ private fun ScanPlaceholderScreen(
     ScanActionRow(
         iconRes = R.drawable.ic_apk_file_24,
         title = "Pick an APK file",
-        supportingText = "Choose an APK file from device storage (ready for Step 4 wiring).",
-        onClick = null
+        supportingText = "Choose an APK file from device storage to check archive, manifest, signing, and YAML rules.",
+        onClick = onOpenApkPicker
     )
 
     Spacer(modifier = Modifier.height(24.dp))
