@@ -35,9 +35,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,9 +48,12 @@ import io.github.arshxm.separ.R
 import io.github.arshxm.separ.core.model.Finding
 import io.github.arshxm.separ.core.model.Severity
 import io.github.arshxm.separ.core.pipeline.FindingOrder
+import io.github.arshxm.separ.data.ReportJsonSharer
 import io.github.arshxm.separ.ui.scan.countFindingsBySeverity
 import io.github.arshxm.separ.ui.scan.filterFindingsBySeverity
 import io.github.arshxm.separ.ui.theme.SeparEvidenceTextStyle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,6 +63,10 @@ fun ReportScreen(
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
+
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    var isSharing by remember { mutableStateOf(false) }
 
     var selectedSeverities by remember(report.title, report.subtitlePackageOrFile, report.sha256) {
         mutableStateOf(emptySet<Severity>())
@@ -94,6 +103,39 @@ fun ReportScreen(
                             painter = painterResource(R.drawable.ic_arrow_back_24),
                             contentDescription = "Back"
                         )
+                    }
+                },
+                actions = {
+                    val exportJson = report.exportJson
+                    if (exportJson != null) {
+                        IconButton(
+                            enabled = !isSharing,
+                            onClick = {
+                                isSharing = true
+                                coroutineScope.launch {
+                                    try {
+                                        val exportFile = ReportJsonSharer.writeExportFile(
+                                            context = context,
+                                            title = report.title,
+                                            scanMode = report.mode,
+                                            exportJson = exportJson
+                                        )
+                                        ReportJsonSharer.shareExportFile(context, exportFile)
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        // Share sheet unavailable or I/O error
+                                    } finally {
+                                        isSharing = false
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_share_24),
+                                contentDescription = "Share JSON"
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

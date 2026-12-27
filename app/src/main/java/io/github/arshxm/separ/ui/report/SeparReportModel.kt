@@ -25,7 +25,9 @@ data class SeparReportUiModel(
     val versionSummary: String?,
     val sha256: String?,
     val scopeNote: String,
-    val findings: List<Finding>
+    val findings: List<Finding>,
+    val exportJson: String? = null,
+    val savedReportId: String? = null
 ) {
     companion object {
         fun fromInstalledApp(

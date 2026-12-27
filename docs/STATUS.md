@@ -7,12 +7,28 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M4: Android App (In Progress)** *(M2's remaining external blockers—GitHub Actions billing and real sample hashes—stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M4 Step 4: APK file picker, ScanPipeline + WorkManager integration, and unified Report screen (2026-12-27)**
-- **Next Step:** **M4 Step 5: Reports persistence (Room) and JSON share/export**
+- **Current Step:** **M4 Step 5: Reports persistence (Room) and JSON share/export (2026-12-27)**
+- **Next Step:** **M4 Step 6: Rules tab and Report Manifest/Signing/Evidence viewer tabs**
 
 ---
 
 ## What Is Done
+
+### M4 Step 5: Reports persistence (Room) and JSON share/export (2026-12-27)
+- **Reviewer recommendation (not a decision):** implemented Room-backed report history and FileProvider JSON share/export in `:app`:
+  - Added KSP (`2.3.6`, compatible with AGP `9.4.1` and Kotlin `2.2.10`) and Room `2.7.0` (`room-runtime`, `room-ktx`, `ksp(room-compiler)`) to `gradle/libs.versions.toml`, root `build.gradle.kts`, and `app/build.gradle.kts`.
+  - Added `app/src/main/java/io/github/arshxm/separ/data/`:
+    - `SavedReportEntity.kt`, `SavedReportDao.kt`, and `SeparDatabase.kt` (`separ-reports.db`, `version = 1`, `exportSchema = false`) persisting saved reports with `FindingOrder` findings JSON, severity counts, and canonical export JSON.
+    - Pure-Kotlin `SavedReportMapper.kt`: maps `APK_FILE` scans with exact `:core` `ScanReport` JSON and `INSTALLED_APP` scans with an honest `InstalledAppExportPayload` (`mode = "installed_app"`, no synthetic `ApkMetadata`), plus `toUiModel`, `formatPrettyExportJson`, and `buildExportFileName`.
+    - `ReportJsonSharer.kt` + `app/src/main/res/xml/file_paths.xml` + `androidx.core.content.FileProvider` in `AndroidManifest.xml` (`${applicationId}.fileprovider`) sharing pretty-printed `.json` files from `cacheDir/separ-exports/` via `Intent.ACTION_SEND`.
+  - Added live `ReportsScreen.kt` (`app/src/main/java/io/github/arshxm/separ/ui/report/ReportsScreen.kt`) replacing `ReportsPlaceholderScreen`, observing `observeAllOrderedByNewest()`, rendering newest-first cards with severity count chips (`SeparTheme.severityColors`) and delete confirmation `AlertDialog`, and wiring tap-to-reopen in `ReportScreen`.
+  - Wired auto-save on `Dispatchers.IO` after both installed-app and APK scans in `SeparApp.kt`, added `Share JSON` (`ic_share_24.xml`) to `ReportScreen`'s `TopAppBar` when `exportJson != null`, and updated `ReportReturnTarget` (`SCAN`, `INSTALLED_APPS`, `REPORTS`).
+  - Added `SavedReportMapperTest.kt` (3 pure JVM unit tests covering APK `ScanReport` round-trip, installed-app `InstalledAppExportPayload` round-trip with `author` preservation, and `buildExportFileName` sanitization).
+- Verification (`Observed (agent-run, 2026-12-27)`):
+  - `.\gradlew.bat :app:assembleDebug :app:compileDebugAndroidTestKotlin --rerun-tasks` passed.
+  - `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks` passed.
+  - `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks` ran `1` test (`0` skipped, `0` failures, `0` errors).
+- Automated Gradle test suite: **247 unit tests passing across 26 test suites (`:core`: 212 across 19 suites, `:cli`: 16 in `SeparCliTest`, `:app`: 19 across `CoreLinkageTest`, `SeparThemeTokensTest`, `InstalledPackageMapperTest`, `InstalledAppUiLogicTest`, `ApkScanProgressModelTest`, and `SavedReportMapperTest`) + 1 `yaraIntegrationTest` with 0 failures, 0 errors, and 0 skipped.**
 
 ### M4 Step 4: APK file picker, ScanPipeline + WorkManager integration, and unified Report screen (2026-12-27)
 - **Reviewer recommendation (not a decision):** implemented SAF APK picking, background `:core` `ScanPipeline` execution via WorkManager, stage-progress UI, and a unified report model/screen in `:app`:
@@ -634,6 +650,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `.\gradlew.bat test` to verify all 244 existing unit tests across 25 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly.
+2. Run `.\gradlew.bat test` to verify all 247 existing unit tests across 26 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly.
 3. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017, ADR 0020).
-4. M4 Step 5 next: Reports persistence (Room) and JSON share/export; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.
+4. M4 Step 6 next: Rules tab and Report Manifest/Signing/Evidence viewer tabs; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.

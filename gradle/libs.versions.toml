@@ -16,6 +16,8 @@ junitPlatform = "1.11.4"
 arscLib = "1.4.0"
 apksig = "8.11.1"
 workRuntimeKtx = "2.11.2"
+ksp = "2.3.6"
+room = "2.7.0"
 
 [libraries]
 
@@ -44,6 +46,9 @@ junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform
 arsc-lib = { group = "io.github.reandroid", name = "ARSCLib", version.ref = "arscLib" }
 apksig = { group = "com.android.tools.build", name = "apksig", version.ref = "apksig" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workRuntimeKtx" }
+androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
+androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
+androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 
 
 
@@ -53,5 +58,6 @@ android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 
 

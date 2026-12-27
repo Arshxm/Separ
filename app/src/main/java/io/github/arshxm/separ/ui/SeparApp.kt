@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,24 +56,31 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import io.github.arshxm.separ.R
 import io.github.arshxm.separ.core.model.SeparVersion
+import io.github.arshxm.separ.data.SavedReportMapper
+import io.github.arshxm.separ.data.SeparDatabase
 import io.github.arshxm.separ.scan.ApkScanWorker
 import io.github.arshxm.separ.scan.resolveApkDisplayName
 import io.github.arshxm.separ.ui.report.ReportScreen
+import io.github.arshxm.separ.ui.report.ReportsScreen
 import io.github.arshxm.separ.ui.report.SeparReportUiModel
 import io.github.arshxm.separ.ui.scan.ApkScanProgressScreen
 import io.github.arshxm.separ.ui.scan.InstalledAppsScreen
 import io.github.arshxm.separ.ui.theme.SeparTheme
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 private enum class ReportReturnTarget {
     SCAN,
-    INSTALLED_APPS
+    INSTALLED_APPS,
+    REPORTS
 }
 
 @Composable
 fun SeparApp() {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     var selectedDestination by rememberSaveable { mutableStateOf(SeparDestination.SCAN) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showInstalledApps by rememberSaveable { mutableStateOf(false) }
@@ -136,8 +145,13 @@ fun SeparApp() {
             expandTechnicalDetailsByDefault = expandTechnicalDetailsByDefault,
             onBack = {
                 currentReport = null
-                if (reportReturnTarget == ReportReturnTarget.SCAN) {
-                    showInstalledApps = false
+                when (reportReturnTarget) {
+                    ReportReturnTarget.SCAN -> showInstalledApps = false
+                    ReportReturnTarget.INSTALLED_APPS -> showInstalledApps = true
+                    ReportReturnTarget.REPORTS -> {
+                        showInstalledApps = false
+                        selectedDestination = SeparDestination.REPORTS
+                    }
                 }
             }
         )
@@ -152,10 +166,19 @@ fun SeparApp() {
             displayName = activeApkDisplayName ?: "selected.apk",
             outputReportPath = activeReportPath,
             onCancel = clearActiveApkScan,
-            onScanComplete = { apkReport ->
+            onScanComplete = { scanReport, apkReport ->
                 clearActiveApkScan()
+                val entity = SavedReportMapper.fromApkScan(
+                    scanReport = scanReport,
+                    uiModel = apkReport,
+                    id = UUID.randomUUID().toString(),
+                    createdAtEpochMs = System.currentTimeMillis()
+                )
+                coroutineScope.launch(Dispatchers.IO) {
+                    SeparDatabase.getInstance(context).savedReportDao().insert(entity)
+                }
                 reportReturnTarget = ReportReturnTarget.SCAN
-                currentReport = apkReport
+                currentReport = SavedReportMapper.toUiModel(entity)
             },
             onPickAnother = {
                 clearActiveApkScan()
@@ -169,8 +192,17 @@ fun SeparApp() {
         InstalledAppsScreen(
             onBack = { showInstalledApps = false },
             onScanComplete = { summary, scanResult ->
+                val entity = SavedReportMapper.fromInstalledApp(
+                    summary = summary,
+                    scanResult = scanResult,
+                    id = UUID.randomUUID().toString(),
+                    createdAtEpochMs = System.currentTimeMillis()
+                )
+                coroutineScope.launch(Dispatchers.IO) {
+                    SeparDatabase.getInstance(context).savedReportDao().insert(entity)
+                }
                 reportReturnTarget = ReportReturnTarget.INSTALLED_APPS
-                currentReport = SeparReportUiModel.fromInstalledApp(summary, scanResult)
+                currentReport = SavedReportMapper.toUiModel(entity)
             }
         )
         return
@@ -206,7 +238,11 @@ fun SeparApp() {
                     onSelectDestination = { selectedDestination = it },
                     onOpenSettings = { showSettings = true },
                     onOpenInstalledApps = { showInstalledApps = true },
-                    onOpenApkPicker = openApkPicker
+                    onOpenApkPicker = openApkPicker,
+                    onOpenSavedReport = { savedModel ->
+                        reportReturnTarget = ReportReturnTarget.REPORTS
+                        currentReport = savedModel
+                    }
                 )
             }
         } else {
@@ -216,7 +252,11 @@ fun SeparApp() {
                 onSelectDestination = { selectedDestination = it },
                 onOpenSettings = { showSettings = true },
                 onOpenInstalledApps = { showInstalledApps = true },
-                onOpenApkPicker = openApkPicker
+                onOpenApkPicker = openApkPicker,
+                onOpenSavedReport = { savedModel ->
+                    reportReturnTarget = ReportReturnTarget.REPORTS
+                    currentReport = savedModel
+                }
             )
         }
     }
@@ -230,7 +270,8 @@ private fun SeparMainScaffold(
     onSelectDestination: (SeparDestination) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenInstalledApps: () -> Unit,
-    onOpenApkPicker: () -> Unit
+    onOpenApkPicker: () -> Unit,
+    onOpenSavedReport: (SeparReportUiModel) -> Unit
 ) {
     val horizontalMargin = if (useCompactBottomBar) 16.dp else 24.dp
 
@@ -280,21 +321,37 @@ private fun SeparMainScaffold(
             }
         }
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = horizontalMargin, vertical = 16.dp)
-                .widthIn(max = 700.dp)
         ) {
             when (selectedDestination) {
-                SeparDestination.SCAN -> ScanPlaceholderScreen(
-                    onOpenInstalledApps = onOpenInstalledApps,
-                    onOpenApkPicker = onOpenApkPicker
+                SeparDestination.SCAN -> Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = horizontalMargin, vertical = 16.dp)
+                        .widthIn(max = 700.dp)
+                ) {
+                    ScanPlaceholderScreen(
+                        onOpenInstalledApps = onOpenInstalledApps,
+                        onOpenApkPicker = onOpenApkPicker
+                    )
+                }
+                SeparDestination.REPORTS -> ReportsScreen(
+                    horizontalMargin = horizontalMargin,
+                    onOpenReport = onOpenSavedReport
                 )
-                SeparDestination.REPORTS -> ReportsPlaceholderScreen()
-                SeparDestination.RULES -> RulesPlaceholderScreen()
+                SeparDestination.RULES -> Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = horizontalMargin, vertical = 16.dp)
+                        .widthIn(max = 700.dp)
+                ) {
+                    RulesPlaceholderScreen()
+                }
             }
         }
     }
@@ -430,27 +487,6 @@ private fun ScanActionRowContent(
             )
         }
     }
-}
-
-@Composable
-private fun ReportsPlaceholderScreen() {
-    Text(
-        text = "Reports",
-        style = MaterialTheme.typography.titleLarge,
-        modifier = Modifier.semantics { heading() }
-    )
-    Spacer(modifier = Modifier.height(8.dp))
-    Text(
-        text = "No saved reports yet.",
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurface
-    )
-    Spacer(modifier = Modifier.height(8.dp))
-    Text(
-        text = "Reports from installed-app and APK scans will appear here.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
 }
 
 @Composable

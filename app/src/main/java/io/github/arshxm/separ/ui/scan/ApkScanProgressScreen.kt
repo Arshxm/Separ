@@ -66,7 +66,7 @@ fun ApkScanProgressScreen(
     displayName: String,
     outputReportPath: String,
     onCancel: () -> Unit,
-    onScanComplete: (SeparReportUiModel) -> Unit,
+    onScanComplete: (ScanReport, SeparReportUiModel) -> Unit,
     onPickAnother: () -> Unit
 ) {
     val context = LocalContext.current
@@ -114,6 +114,7 @@ fun ApkScanProgressScreen(
             val rawVerCode = info.outputData.getLong(ApkScanWorker.KEY_VERSION_CODE, -1L)
             val verCode = rawVerCode.takeIf { it >= 0L }
             onScanComplete(
+                report,
                 SeparReportUiModel.fromApkScanReport(
                     report = report,
                     packageName = pkg,
