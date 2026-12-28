@@ -63,6 +63,7 @@ import io.github.arshxm.separ.scan.resolveApkDisplayName
 import io.github.arshxm.separ.ui.report.ReportScreen
 import io.github.arshxm.separ.ui.report.ReportsScreen
 import io.github.arshxm.separ.ui.report.SeparReportUiModel
+import io.github.arshxm.separ.ui.rules.RulesScreen
 import io.github.arshxm.separ.ui.scan.ApkScanProgressScreen
 import io.github.arshxm.separ.ui.scan.InstalledAppsScreen
 import io.github.arshxm.separ.ui.theme.SeparTheme
@@ -343,15 +344,9 @@ private fun SeparMainScaffold(
                     horizontalMargin = horizontalMargin,
                     onOpenReport = onOpenSavedReport
                 )
-                SeparDestination.RULES -> Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = horizontalMargin, vertical = 16.dp)
-                        .widthIn(max = 700.dp)
-                ) {
-                    RulesPlaceholderScreen()
-                }
+                SeparDestination.RULES -> RulesScreen(
+                    horizontalMargin = horizontalMargin
+                )
             }
         }
     }
@@ -487,27 +482,6 @@ private fun ScanActionRowContent(
             )
         }
     }
-}
-
-@Composable
-private fun RulesPlaceholderScreen() {
-    Text(
-        text = "Rules",
-        style = MaterialTheme.typography.titleLarge,
-        modifier = Modifier.semantics { heading() }
-    )
-    Spacer(modifier = Modifier.height(8.dp))
-    Text(
-        text = "Bundled YAML and YARA rules will be listed here.",
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurface
-    )
-    Spacer(modifier = Modifier.height(8.dp))
-    Text(
-        text = "Analysis runs locally on this device. No files or reports are uploaded.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

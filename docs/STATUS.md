@@ -7,12 +7,24 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M4: Android App (In Progress)** *(M2's remaining external blockers—GitHub Actions billing and real sample hashes—stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M4 Step 5: Reports persistence (Room) and JSON share/export (2026-12-27)**
-- **Next Step:** **M4 Step 6: Rules tab and Report Manifest/Signing/Evidence viewer tabs**
+- **Current Step:** **M4 Step 6a: Live Rules browser tab (2026-12-27)**
+- **Next Step:** **M4 Step 6b: Report Manifest, Signing, and Evidence viewer tabs**
 
 ---
 
 ## What Is Done
+
+### M4 Step 6a: Live Rules browser tab (2026-12-27)
+- **Reviewer recommendation (not a decision):** replaced `RulesPlaceholderScreen` with a live, searchable, filterable Rules browser tab in `:app` with zero new Gradle dependencies:
+  - Added pure-Kotlin `RulesUiLogic.kt` (`app/src/main/java/io/github/arshxm/separ/ui/rules/RulesUiLogic.kt`) providing deterministic `sortRulesForDisplay` (severity -> confidence -> id), `filterRules` (case-insensitive query across `id`, `title`, `explanation`, `author` + severity filter set), `countRulesBySeverity`, and `summarizeRuleMatch` covering all `RuleConditionItem` criteria (`permissions_all`, `permissions_any`, `components_any`, `application`, `target_sdk`, `signing`).
+  - Added `RulesScreen.kt` and `RuleDetailSheet.kt` (`app/src/main/java/io/github/arshxm/separ/ui/rules/`): loads bundled YAML rules off the main thread (`Dispatchers.IO`) via `AndroidInstalledAppProvider.loadBundledYamlRules(context.assets)`, displays dynamic rule-count scope + DRL 1.1 license note + M5/M6 on-device YARA note, search bar + severity filter chips (`SeparTheme.severityColors`), rule cards, honest empty-filter state, and a `ModalBottomSheet` displaying plain explanation, match criteria bullets, Rule ID, Source (`YAML`), optional CWE, Author (ADR 0020), and References.
+  - Wired `RulesScreen` directly into `SeparMainScaffold` in `SeparApp.kt` (owning its own `LazyColumn` scroll without an outer `.verticalScroll(...)`).
+  - Added `RulesUiLogicTest.kt` (4 pure JVM unit tests loading the 9 real `rules/yaml/*.yaml` rules and verifying sorting, filtering, severity counts, and non-blank match summaries).
+- Verification (`Observed (agent-run, 2026-12-27)`):
+  - `.\gradlew.bat :app:assembleDebug :app:compileDebugAndroidTestKotlin --rerun-tasks` passed.
+  - `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks` passed.
+  - `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks` ran `1` test (`0` skipped, `0` failures, `0` errors).
+- Automated Gradle test suite: **251 unit tests passing across 27 test suites (`:core`: 212 across 19 suites, `:cli`: 16 in `SeparCliTest`, `:app`: 23 across `CoreLinkageTest`, `SeparThemeTokensTest`, `InstalledPackageMapperTest`, `InstalledAppUiLogicTest`, `ApkScanProgressModelTest`, `SavedReportMapperTest`, and `RulesUiLogicTest`) + 1 `yaraIntegrationTest` with 0 failures, 0 errors, and 0 skipped.**
 
 ### M4 Step 5: Reports persistence (Room) and JSON share/export (2026-12-27)
 - **Reviewer recommendation (not a decision):** implemented Room-backed report history and FileProvider JSON share/export in `:app`:
@@ -650,6 +662,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `.\gradlew.bat test` to verify all 247 existing unit tests across 26 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly.
+2. Run `.\gradlew.bat test` to verify all 251 existing unit tests across 27 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly.
 3. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017, ADR 0020).
-4. M4 Step 6 next: Rules tab and Report Manifest/Signing/Evidence viewer tabs; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.
+4. M4 Step 6b next: Report Manifest, Signing, and Evidence viewer tabs; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.
