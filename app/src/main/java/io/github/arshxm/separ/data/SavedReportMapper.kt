@@ -7,7 +7,9 @@ import io.github.arshxm.separ.core.model.Severity
 import io.github.arshxm.separ.core.pipeline.FindingOrder
 import io.github.arshxm.separ.scan.InstalledAppScanResult
 import io.github.arshxm.separ.scan.InstalledAppSummary
+import io.github.arshxm.separ.ui.report.ReportManifestSnapshot
 import io.github.arshxm.separ.ui.report.ReportScanMode
+import io.github.arshxm.separ.ui.report.ReportSigningSnapshot
 import io.github.arshxm.separ.ui.report.SeparReportUiModel
 import io.github.arshxm.separ.ui.scan.countFindingsBySeverity
 import kotlinx.serialization.builtins.ListSerializer
@@ -65,6 +67,9 @@ object SavedReportMapper {
         )
         val exportJson = encodeInstalledAppExportPayload(payload)
 
+        val manifestSnapshotJson = uiModel.manifest?.let(ReportManifestSnapshot::encodeToJson)
+        val signingSnapshotJson = uiModel.signing?.let(ReportSigningSnapshot::encodeToJson)
+
         return SavedReportEntity(
             id = id,
             createdAtEpochMs = createdAtEpochMs,
@@ -79,7 +84,9 @@ object SavedReportMapper {
             infoCount = counts.getValue(Severity.INFO),
             totalFindings = sortedFindings.size,
             findingsJson = findingsJson,
-            exportJson = exportJson
+            exportJson = exportJson,
+            manifestSnapshotJson = manifestSnapshotJson,
+            signingSnapshotJson = signingSnapshotJson
         )
     }
 
@@ -93,6 +100,12 @@ object SavedReportMapper {
         val counts = countFindingsBySeverity(sortedFindings)
         val findingsJson = SeparJson.compact.encodeToString(findingsListSerializer, sortedFindings)
         val exportJson = SeparJson.compact.encodeToString(ScanReport.serializer(), scanReport)
+
+        val manifestSnapshot = uiModel.manifest ?: scanReport.parsedManifest
+            ?.takeIf { !it.isMalformed }
+            ?.let(ReportManifestSnapshot::fromParsedManifest)
+        val manifestSnapshotJson = manifestSnapshot?.let(ReportManifestSnapshot::encodeToJson)
+        val signingSnapshotJson = uiModel.signing?.let(ReportSigningSnapshot::encodeToJson)
 
         return SavedReportEntity(
             id = id,
@@ -108,7 +121,9 @@ object SavedReportMapper {
             infoCount = counts.getValue(Severity.INFO),
             totalFindings = sortedFindings.size,
             findingsJson = findingsJson,
-            exportJson = exportJson
+            exportJson = exportJson,
+            manifestSnapshotJson = manifestSnapshotJson,
+            signingSnapshotJson = signingSnapshotJson
         )
     }
 
@@ -118,6 +133,8 @@ object SavedReportMapper {
         val decodedFindings = runCatching {
             SeparJson.compact.decodeFromString(findingsListSerializer, entity.findingsJson)
         }.getOrDefault(emptyList())
+        val manifestSnapshot = entity.manifestSnapshotJson?.let(ReportManifestSnapshot::decodeFromJson)
+        val signingSnapshot = entity.signingSnapshotJson?.let(ReportSigningSnapshot::decodeFromJson)
 
         return SeparReportUiModel(
             mode = mode,
@@ -128,7 +145,9 @@ object SavedReportMapper {
             scopeNote = entity.scopeNote,
             findings = FindingOrder.sort(decodedFindings),
             exportJson = entity.exportJson,
-            savedReportId = entity.id
+            savedReportId = entity.id,
+            manifest = manifestSnapshot,
+            signing = signingSnapshot
         )
     }
 

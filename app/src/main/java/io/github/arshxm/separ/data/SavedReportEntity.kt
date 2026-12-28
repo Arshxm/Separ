@@ -19,5 +19,7 @@ data class SavedReportEntity(
     val infoCount: Int,
     val totalFindings: Int,
     val findingsJson: String,
-    val exportJson: String
+    val exportJson: String,
+    val manifestSnapshotJson: String? = null,
+    val signingSnapshotJson: String? = null
 )

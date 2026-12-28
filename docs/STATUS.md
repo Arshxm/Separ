@@ -7,12 +7,25 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M4: Android App (In Progress)** *(M2's remaining external blockers—GitHub Actions billing and real sample hashes—stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M4 Step 6a: Live Rules browser tab (2026-12-27)**
-- **Next Step:** **M4 Step 6b: Report Manifest, Signing, and Evidence viewer tabs**
+- **Current Step:** **M4 Step 6b: Report Manifest, Signing, and Evidence viewer tabs (2026-12-28)**
+- **Next Step:** **M4 Step 7: Bundled Atkinson Hyperlegible Next & JetBrains Mono fonts (+ OFL licenses), in-app notices, and M4 polish**
 
 ---
 
 ## What Is Done
+
+### M4 Step 6b: Report Manifest, Signing, and Evidence viewer tabs (2026-12-28)
+- **Reviewer recommendation (not a decision):** replaced the single-list `ReportScreen` with a tabbed Material 3 inspector (`Findings`, `Manifest`, `Signing`, `Evidence`) without adding Gradle dependencies or changing `:core`'s `ScanReport` JSON schema:
+  - Added pure-Kotlin `ReportInspectorModels.kt` (`app/src/main/java/io/github/arshxm/separ/ui/report/ReportInspectorModels.kt`) defining `ReportManifestSnapshot`, `ReportComponentSnapshot`, `ReportSigningSnapshot`, `ReportCertificateSnapshot`, and `ReportEvidenceItem` + `extractEvidenceItems` (`FindingOrder` preserved, blank location/evidence filtered; `location`/`evidence` kept strictly as display/copy literals).
+  - Updated `ApkScanWorker.kt` and `ApkScanProgressScreen.kt` to compute APK `SignatureInfo` (`ResilientZipExtractor` + `SignatureInspector`), persist companion `manifest-$id.json` / `signing-$id.json` files under `cacheDir/separ-scans/` (cleaned up on read, error, or cancel), and populate `SeparReportUiModel.manifest` and `.signing` (skipping `manifest` snapshot when `ParsedManifest.isMalformed` is true).
+  - Updated Room persistence (`SavedReportEntity.kt`, `SavedReportMapper.kt`, `SeparDatabase.kt`): bumped `SeparDatabase` from `version = 1` to `version = 2` with explicit non-destructive `MIGRATION_1_2` adding nullable `manifestSnapshotJson` and `signingSnapshotJson` columns (handling legacy `null` v1 rows cleanly).
+  - Added `ReportManifestTab.kt`, `ReportSigningTab.kt`, and `ReportEvidenceTab.kt` under `app/src/main/java/io/github/arshxm/separ/ui/report/` and wired a 4-tab `PrimaryScrollableTabRow` into `ReportScreen.kt` preserving all existing `Findings` behavior and opening `FindingDetailSheet` from both `Findings` and `Evidence`.
+  - Added `ReportInspectorModelsTest.kt` (5 pure JVM unit tests covering `ReportManifestSnapshot` and `ReportSigningSnapshot` mapping + JSON round-trips, `extractEvidenceItems`, and `SavedReportMapper` round-trips including legacy `null` v1 columns).
+- Verification (`Observed (agent-run, 2026-12-28)`):
+  - `.\gradlew.bat :app:assembleDebug :app:compileDebugAndroidTestKotlin --rerun-tasks` passed.
+  - `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks` passed.
+  - `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks` ran `1` test (`0` skipped, `0` failures, `0` errors).
+- Automated Gradle test suite: **256 unit tests passing across 28 test suites (`:core`: 212 across 19 suites, `:cli`: 16 in `SeparCliTest`, `:app`: 28 across `CoreLinkageTest`, `SeparThemeTokensTest`, `InstalledPackageMapperTest`, `InstalledAppUiLogicTest`, `ApkScanProgressModelTest`, `SavedReportMapperTest`, `RulesUiLogicTest`, and `ReportInspectorModelsTest`) + 1 `yaraIntegrationTest` with 0 failures, 0 errors, and 0 skipped.**
 
 ### M4 Step 6a: Live Rules browser tab (2026-12-27)
 - **Reviewer recommendation (not a decision):** replaced `RulesPlaceholderScreen` with a live, searchable, filterable Rules browser tab in `:app` with zero new Gradle dependencies:
@@ -662,6 +675,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `.\gradlew.bat test` to verify all 251 existing unit tests across 27 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly.
+2. Run `.\gradlew.bat test` to verify all 256 existing unit tests across 28 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly.
 3. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017, ADR 0020).
-4. M4 Step 6b next: Report Manifest, Signing, and Evidence viewer tabs; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.
+4. M4 Step 7 next: Bundled Atkinson Hyperlegible Next & JetBrains Mono fonts (+ OFL licenses), in-app notices, and M4 polish; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.

@@ -27,7 +27,9 @@ data class SeparReportUiModel(
     val scopeNote: String,
     val findings: List<Finding>,
     val exportJson: String? = null,
-    val savedReportId: String? = null
+    val savedReportId: String? = null,
+    val manifest: ReportManifestSnapshot? = null,
+    val signing: ReportSigningSnapshot? = null
 ) {
     companion object {
         fun fromInstalledApp(
@@ -41,7 +43,9 @@ data class SeparReportUiModel(
                 versionSummary = formatVersionSummary(scanResult.versionName, scanResult.versionCode),
                 sha256 = null,
                 scopeNote = "Installed-app mode checks manifest metadata and signing certificate against bundled YAML rules. Full APK, DEX, and YARA inspection is available when scanning an APK file.",
-                findings = FindingOrder.sort(scanResult.findings)
+                findings = FindingOrder.sort(scanResult.findings),
+                manifest = ReportManifestSnapshot.fromParsedManifest(scanResult.parsedManifest),
+                signing = ReportSigningSnapshot.fromSignatureInfo(scanResult.signatureInfo)
             )
         }
 
@@ -49,7 +53,11 @@ data class SeparReportUiModel(
             report: ScanReport,
             packageName: String? = report.parsedManifest?.packageName,
             versionName: String? = report.parsedManifest?.versionName,
-            versionCode: Long? = report.parsedManifest?.versionCode
+            versionCode: Long? = report.parsedManifest?.versionCode,
+            manifestSnapshot: ReportManifestSnapshot? = report.parsedManifest
+                ?.takeIf { !it.isMalformed }
+                ?.let(ReportManifestSnapshot::fromParsedManifest),
+            signingSnapshot: ReportSigningSnapshot? = null
         ): SeparReportUiModel {
             val cleanFileName = report.apk.fileName.trim().ifEmpty { "Selected APK" }
             val cleanPackage = packageName?.trim()?.takeIf { it.isNotEmpty() }
@@ -67,7 +75,9 @@ data class SeparReportUiModel(
                 },
                 sha256 = report.apk.sha256.trim().takeIf { it.isNotEmpty() },
                 scopeNote = "APK file scan: checked archive structure, manifest, signing certificates, and bundled YAML rules locally on this device. YARA rules are not yet enabled on Android.",
-                findings = FindingOrder.sort(report.findings)
+                findings = FindingOrder.sort(report.findings),
+                manifest = manifestSnapshot,
+                signing = signingSnapshot
             )
         }
     }

@@ -52,6 +52,8 @@ import io.github.arshxm.separ.scan.ApkScanProgressModel
 import io.github.arshxm.separ.scan.ApkScanStageItem
 import io.github.arshxm.separ.scan.ApkScanStageState
 import io.github.arshxm.separ.scan.ApkScanWorker
+import io.github.arshxm.separ.ui.report.ReportManifestSnapshot
+import io.github.arshxm.separ.ui.report.ReportSigningSnapshot
 import io.github.arshxm.separ.ui.report.SeparReportUiModel
 import java.io.File
 import java.util.UUID
@@ -80,6 +82,8 @@ fun ApkScanProgressScreen(
     val cancelAndExit = {
         workManager.cancelWorkById(workId)
         File(outputReportPath).delete()
+        workInfo?.outputData?.getString(ApkScanWorker.KEY_MANIFEST_SNAPSHOT_PATH)?.let { File(it).delete() }
+        workInfo?.outputData?.getString(ApkScanWorker.KEY_SIGNING_SNAPSHOT_PATH)?.let { File(it).delete() }
         onCancel()
     }
 
@@ -99,14 +103,29 @@ fun ApkScanProgressScreen(
     LaunchedEffect(workState, workId, outputReportPath) {
         if (workState != WorkInfo.State.SUCCEEDED) return@LaunchedEffect
         val info = workInfo ?: return@LaunchedEffect
+        val manifestPath = info.outputData.getString(ApkScanWorker.KEY_MANIFEST_SNAPSHOT_PATH)
+        val signingPath = info.outputData.getString(ApkScanWorker.KEY_SIGNING_SNAPSHOT_PATH)
         try {
-            val report = withContext(Dispatchers.IO) {
+            val (report, manifestSnapshot, signingSnapshot) = withContext(Dispatchers.IO) {
                 val reportFile = File(outputReportPath)
+                val manifestFile = manifestPath?.let(::File)
+                val signingFile = signingPath?.let(::File)
                 try {
                     val jsonText = reportFile.readText(Charsets.UTF_8)
-                    SeparJson.compact.decodeFromString(ScanReport.serializer(), jsonText)
+                    val decodedReport = SeparJson.compact.decodeFromString(ScanReport.serializer(), jsonText)
+                    val decodedManifest = manifestFile
+                        ?.takeIf { it.isFile }
+                        ?.readText(Charsets.UTF_8)
+                        ?.let(ReportManifestSnapshot::decodeFromJson)
+                    val decodedSigning = signingFile
+                        ?.takeIf { it.isFile }
+                        ?.readText(Charsets.UTF_8)
+                        ?.let(ReportSigningSnapshot::decodeFromJson)
+                    Triple(decodedReport, decodedManifest, decodedSigning)
                 } finally {
                     reportFile.delete()
+                    manifestFile?.delete()
+                    signingFile?.delete()
                 }
             }
             val pkg = info.outputData.getString(ApkScanWorker.KEY_PACKAGE_NAME)
@@ -119,7 +138,11 @@ fun ApkScanProgressScreen(
                     report = report,
                     packageName = pkg,
                     versionName = verName,
-                    versionCode = verCode
+                    versionCode = verCode,
+                    manifestSnapshot = manifestSnapshot ?: report.parsedManifest
+                        ?.takeIf { !it.isMalformed }
+                        ?.let(ReportManifestSnapshot::fromParsedManifest),
+                    signingSnapshot = signingSnapshot
                 )
             )
         } catch (e: CancellationException) {

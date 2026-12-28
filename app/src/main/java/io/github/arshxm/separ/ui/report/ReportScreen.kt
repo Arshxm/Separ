@@ -25,8 +25,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -55,6 +57,13 @@ import io.github.arshxm.separ.ui.theme.SeparEvidenceTextStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+private enum class ReportTab(val label: String) {
+    FINDINGS("Findings"),
+    MANIFEST("Manifest"),
+    SIGNING("Signing"),
+    EVIDENCE("Evidence")
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportScreen(
@@ -68,10 +77,13 @@ fun ReportScreen(
     val coroutineScope = rememberCoroutineScope()
     var isSharing by remember { mutableStateOf(false) }
 
-    var selectedSeverities by remember(report.title, report.subtitlePackageOrFile, report.sha256) {
+    var selectedTab by remember(report.savedReportId, report.title, report.subtitlePackageOrFile, report.sha256) {
+        mutableStateOf(ReportTab.FINDINGS)
+    }
+    var selectedSeverities by remember(report.savedReportId, report.title, report.subtitlePackageOrFile, report.sha256) {
         mutableStateOf(emptySet<Severity>())
     }
-    var selectedFinding by remember(report.title, report.subtitlePackageOrFile, report.sha256) {
+    var selectedFinding by remember(report.savedReportId, report.title, report.subtitlePackageOrFile, report.sha256) {
         mutableStateOf<Finding?>(null)
     }
 
@@ -145,168 +157,197 @@ fun ReportScreen(
             )
         }
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            LazyColumn(
+            PrimaryScrollableTabRow(
+                selectedTabIndex = selectedTab.ordinal,
+                edgePadding = 16.dp,
+                containerColor = MaterialTheme.colorScheme.surface
+            ) {
+                ReportTab.entries.forEach { tab ->
+                    Tab(
+                        selected = selectedTab == tab,
+                        onClick = { selectedTab = tab },
+                        text = { Text(tab.label) }
+                    )
+                }
+            }
+
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 700.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .weight(1f)
             ) {
-                item(key = "header") {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = report.subtitlePackageOrFile,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                textDirection = TextDirection.Ltr
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (report.versionSummary != null) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = report.versionSummary,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (report.sha256 != null) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            SelectionContainer {
+                when (selectedTab) {
+                    ReportTab.FINDINGS -> LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 700.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        item(key = "header") {
+                            Column(modifier = Modifier.fillMaxWidth()) {
                                 Text(
-                                    text = "SHA-256 ${report.sha256}",
-                                    style = SeparEvidenceTextStyle.copy(
+                                    text = report.subtitlePackageOrFile,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
                                         textDirection = TextDirection.Ltr
                                     ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = report.scopeNote,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                    }
-                }
-
-                item(key = "filters") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = selectedSeverities.isEmpty(),
-                            onClick = { selectedSeverities = emptySet() },
-                            label = { Text("All (${allFindings.size})") }
-                        )
-                        for (severity in listOf(Severity.MALICIOUS, Severity.SUSPICIOUS, Severity.INFO)) {
-                            val spec = severitySpec(severity)
-                            val count = severityCounts.getValue(severity)
-                            val isSelected = severity in selectedSeverities
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    selectedSeverities = if (isSelected) {
-                                        selectedSeverities - severity
-                                    } else {
-                                        selectedSeverities + severity
-                                    }
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        painter = painterResource(spec.iconRes),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
+                                if (report.versionSummary != null) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = report.versionSummary,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                },
-                                label = { Text("${spec.label} ($count)") },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = spec.roleColors.container,
-                                    selectedLabelColor = spec.roleColors.onContainer,
-                                    selectedLeadingIconColor = spec.roleColors.onContainer
-                                )
-                            )
-                        }
-                    }
-                }
-
-                if (allFindings.isEmpty()) {
-                    item(key = "empty_report") {
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "No rules matched. This does not mean the app is safe. Packed or encrypted code can hide from static rules.",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(16.dp)
-                            )
-                        }
-                    }
-                } else if (filteredFindings.isEmpty()) {
-                    item(key = "empty_filtered") {
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    text = "No findings match the selected filter.",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                TextButton(onClick = { selectedSeverities = emptySet() }) {
-                                    Text("Show all")
+                                }
+                                if (report.sha256 != null) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    SelectionContainer {
+                                        Text(
+                                            text = "SHA-256 ${report.sha256}",
+                                            style = SeparEvidenceTextStyle.copy(
+                                                textDirection = TextDirection.Ltr
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = report.scopeNote,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(12.dp)
+                                    )
                                 }
                             }
                         }
-                    }
-                } else {
-                    itemsIndexed(
-                        items = filteredFindings,
-                        key = { index, finding -> "$index|${finding.id}|${finding.location}" }
-                    ) { _, finding ->
-                        FindingCard(
-                            finding = finding,
-                            onClick = { selectedFinding = finding }
-                        )
-                    }
-                }
 
-                item(key = "footer") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp)
-                    ) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "Severity describes the rule, not the app.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        item(key = "filters") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterChip(
+                                    selected = selectedSeverities.isEmpty(),
+                                    onClick = { selectedSeverities = emptySet() },
+                                    label = { Text("All (${allFindings.size})") }
+                                )
+                                for (severity in listOf(Severity.MALICIOUS, Severity.SUSPICIOUS, Severity.INFO)) {
+                                    val spec = severitySpec(severity)
+                                    val count = severityCounts.getValue(severity)
+                                    val isSelected = severity in selectedSeverities
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = {
+                                            selectedSeverities = if (isSelected) {
+                                                selectedSeverities - severity
+                                            } else {
+                                                selectedSeverities + severity
+                                            }
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                painter = painterResource(spec.iconRes),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        label = { Text("${spec.label} ($count)") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = spec.roleColors.container,
+                                            selectedLabelColor = spec.roleColors.onContainer,
+                                            selectedLeadingIconColor = spec.roleColors.onContainer
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        if (allFindings.isEmpty()) {
+                            item(key = "empty_report") {
+                                Surface(
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "No rules matched. This does not mean the app is safe. Packed or encrypted code can hide from static rules.",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(16.dp)
+                                    )
+                                }
+                            }
+                        } else if (filteredFindings.isEmpty()) {
+                            item(key = "empty_filtered") {
+                                Surface(
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(16.dp)) {
+                                        Text(
+                                            text = "No findings match the selected filter.",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        TextButton(onClick = { selectedSeverities = emptySet() }) {
+                                            Text("Show all")
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            itemsIndexed(
+                                items = filteredFindings,
+                                key = { index, finding -> "$index|${finding.id}|${finding.location}" }
+                            ) { _, finding ->
+                                FindingCard(
+                                    finding = finding,
+                                    onClick = { selectedFinding = finding }
+                                )
+                            }
+                        }
+
+                        item(key = "footer") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
+                            ) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Text(
+                                    text = "Severity describes the rule, not the app.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
+
+                    ReportTab.MANIFEST -> ReportManifestTab(manifest = report.manifest)
+                    ReportTab.SIGNING -> ReportSigningTab(signing = report.signing)
+                    ReportTab.EVIDENCE -> ReportEvidenceTab(
+                        findings = allFindings,
+                        onSelectFinding = { selectedFinding = it }
+                    )
                 }
             }
         }

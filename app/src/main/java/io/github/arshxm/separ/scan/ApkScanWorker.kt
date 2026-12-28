@@ -7,11 +7,15 @@ import android.provider.OpenableColumns
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import io.github.arshxm.separ.core.extract.ResilientZipExtractor
 import io.github.arshxm.separ.core.model.ScanReport
 import io.github.arshxm.separ.core.model.SeparJson
 import io.github.arshxm.separ.core.pipeline.ApkSource
 import io.github.arshxm.separ.core.pipeline.ScanPipeline
 import io.github.arshxm.separ.core.pipeline.UnreadableArchiveException
+import io.github.arshxm.separ.core.signing.SignatureInspector
+import io.github.arshxm.separ.ui.report.ReportManifestSnapshot
+import io.github.arshxm.separ.ui.report.ReportSigningSnapshot
 import java.io.File
 import java.io.InputStream
 import kotlinx.coroutines.CancellationException
@@ -53,6 +57,8 @@ class ApkScanWorker(
 
         val scansDir = File(cacheCanonical, "separ-scans").apply { mkdirs() }
         val tempApkFile = File(scansDir, "apk-$id.apk")
+        val manifestSnapshotFile = File(scansDir, "manifest-$id.json")
+        val signingSnapshotFile = File(scansDir, "signing-$id.json")
         val uri = Uri.parse(apkUriString)
 
         return try {
@@ -100,16 +106,51 @@ class ApkScanWorker(
                 )
             }
 
+            val parsed = report.parsedManifest
+            val signatureInfo = withContext(Dispatchers.Default) {
+                try {
+                    val extracted = ResilientZipExtractor.extract(tempApkFile)
+                    if (extracted.entries.isEmpty()) {
+                        null
+                    } else {
+                        SignatureInspector.inspect(tempApkFile, archiveEntries = extracted.entries)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            }
+
+            var writtenManifestPath: String? = null
+            var writtenSigningPath: String? = null
             withContext(Dispatchers.IO) {
                 outputFile.parentFile?.mkdirs()
                 val json = SeparJson.compact.encodeToString(ScanReport.serializer(), report)
                 outputFile.writeText(json, Charsets.UTF_8)
+
+                if (parsed != null && !parsed.isMalformed) {
+                    val manifestJson = ReportManifestSnapshot.encodeToJson(
+                        ReportManifestSnapshot.fromParsedManifest(parsed)
+                    )
+                    manifestSnapshotFile.writeText(manifestJson, Charsets.UTF_8)
+                    writtenManifestPath = manifestSnapshotFile.absolutePath
+                }
+
+                if (signatureInfo != null) {
+                    val signingJson = ReportSigningSnapshot.encodeToJson(
+                        ReportSigningSnapshot.fromSignatureInfo(signatureInfo)
+                    )
+                    signingSnapshotFile.writeText(signingJson, Charsets.UTF_8)
+                    writtenSigningPath = signingSnapshotFile.absolutePath
+                }
             }
 
-            val parsed = report.parsedManifest
             Result.success(
                 workDataOf(
                     KEY_OUTPUT_REPORT_PATH to outputFile.absolutePath,
+                    KEY_MANIFEST_SNAPSHOT_PATH to writtenManifestPath,
+                    KEY_SIGNING_SNAPSHOT_PATH to writtenSigningPath,
                     KEY_PACKAGE_NAME to parsed?.packageName,
                     KEY_VERSION_NAME to parsed?.versionName,
                     KEY_VERSION_CODE to (parsed?.versionCode ?: -1L)
@@ -117,9 +158,13 @@ class ApkScanWorker(
             )
         } catch (e: CancellationException) {
             outputFile.delete()
+            manifestSnapshotFile.delete()
+            signingSnapshotFile.delete()
             throw e
         } catch (e: UnreadableArchiveException) {
             outputFile.delete()
+            manifestSnapshotFile.delete()
+            signingSnapshotFile.delete()
             Result.failure(
                 workDataOf(
                     KEY_ERROR_MESSAGE to (e.message ?: "This file could not be read as an APK archive.")
@@ -127,6 +172,8 @@ class ApkScanWorker(
             )
         } catch (e: Exception) {
             outputFile.delete()
+            manifestSnapshotFile.delete()
+            signingSnapshotFile.delete()
             Result.failure(
                 workDataOf(
                     KEY_ERROR_MESSAGE to (e.message ?: "Scan could not be completed.")
@@ -150,6 +197,8 @@ class ApkScanWorker(
         const val KEY_APK_URI = "apk_uri"
         const val KEY_DISPLAY_NAME = "display_name"
         const val KEY_OUTPUT_REPORT_PATH = "output_report_path"
+        const val KEY_MANIFEST_SNAPSHOT_PATH = "manifest_snapshot_path"
+        const val KEY_SIGNING_SNAPSHOT_PATH = "signing_snapshot_path"
         const val KEY_PROGRESS_STAGE = "progress_stage"
         const val KEY_PROGRESS_LABEL = "progress_label"
         const val KEY_ERROR_MESSAGE = "error_message"
