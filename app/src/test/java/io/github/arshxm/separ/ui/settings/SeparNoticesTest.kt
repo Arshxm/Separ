@@ -1,6 +1,7 @@
 package io.github.arshxm.separ.ui.settings
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,12 +37,27 @@ class SeparNoticesTest {
         }
         assertTrue("Expected DRL 1.1 notice explaining separate rules license", rulesNotice != null)
 
-        val typographyNotice = notices.firstOrNull {
-            it.name.contains("Typography", ignoreCase = true) &&
-                it.details.contains("Atkinson Hyperlegible Next") &&
-                it.details.contains("JetBrains Mono")
+        val atkinsonNotice = notices.firstOrNull {
+            it.name == "Atkinson Hyperlegible Next" &&
+                it.license == "SIL OFL 1.1" &&
+                it.details.contains("assets/licenses/OFL-Atkinson-Hyperlegible-Next.txt")
         }
-        assertTrue("Expected honest typography status notice", typographyNotice != null)
+        assertTrue("Expected Atkinson Hyperlegible Next SIL OFL 1.1 notice", atkinsonNotice != null)
+
+        val jetBrainsMonoNotice = notices.firstOrNull {
+            it.name == "JetBrains Mono" &&
+                it.license == "SIL OFL 1.1" &&
+                it.details.contains("assets/licenses/OFL-JetBrains-Mono.txt")
+        }
+        assertTrue("Expected JetBrains Mono SIL OFL 1.1 notice", jetBrainsMonoNotice != null)
+
+        assertFalse(
+            "Pending Step 7b typography placeholder must be removed",
+            notices.any {
+                it.name.contains("Pending Step 7b", ignoreCase = true) ||
+                    it.details.contains("Pending Step 7b", ignoreCase = true)
+            }
+        )
 
         val requiredLibraries = listOf(
             "ARSCLib",

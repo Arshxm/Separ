@@ -89,10 +89,16 @@ object SeparNotices {
             details = "Runs cancellable background APK scans with stage progress updates."
         ),
         NoticeItem(
-            name = "Typography (Pending Step 7b)",
-            license = "System default & monospace",
-            scope = ":app UI and evidence display",
-            details = "System default (FontFamily.Default) and system monospace (FontFamily.Monospace) fonts are currently active. Bundled Atkinson Hyperlegible Next and JetBrains Mono fonts with SIL Open Font License (OFL) 1.1 notices are scheduled for M4 Step 7b."
+            name = "Atkinson Hyperlegible Next",
+            license = "SIL OFL 1.1",
+            scope = ":app UI typography (res/font/atkinson_hyperlegible_next_*.ttf)",
+            details = "Bundled static TTF weights (Regular, Medium, SemiBold, Bold) used for Separ's Material 3 UI typography. Licensed under the SIL Open Font License, Version 1.1; full license text is packaged at assets/licenses/OFL-Atkinson-Hyperlegible-Next.txt."
+        ),
+        NoticeItem(
+            name = "JetBrains Mono",
+            license = "SIL OFL 1.1",
+            scope = ":app monospace typography (res/font/jetbrains_mono_*.ttf)",
+            details = "Bundled static TTF weights (Regular, Medium) used strictly for literal, copyable evidence values, hashes, file paths, and matched strings. Licensed under the SIL Open Font License, Version 1.1; full license text is packaged at assets/licenses/OFL-JetBrains-Mono.txt."
         )
     )
 

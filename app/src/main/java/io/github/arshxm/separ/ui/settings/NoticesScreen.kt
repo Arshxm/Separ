@@ -43,8 +43,7 @@ import io.github.arshxm.separ.ui.theme.SeparShapes
 
 private val DefaultExpandedNoticeNames = setOf(
     "Separ (Application & Core Engine)",
-    "Separ Bundled Detection Rules",
-    "Typography (Pending Step 7b)"
+    "Separ Bundled Detection Rules"
 )
 
 @OptIn(ExperimentalMaterial3Api::class)

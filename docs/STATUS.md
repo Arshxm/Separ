@@ -7,12 +7,25 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M4: Android App (In Progress)** *(M2's remaining external blockers—GitHub Actions billing and real sample hashes—stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M4 Step 7a: Persistent Settings and in-app Licenses & Notices screen (2026-12-28)**
-- **Next Step:** **M4 Step 7b: Bundled Atkinson Hyperlegible Next & JetBrains Mono fonts (+ OFL 1.1 licenses)**
+- **Current Step:** **M4 Step 7b: Bundled Atkinson Hyperlegible Next & JetBrains Mono fonts + SIL OFL 1.1 licenses (2026-12-29)**
+- **Next Step:** **M4 verification on emulator/device and M5 preparation (on-device YARA-X native bridge)**
 
 ---
 
 ## What Is Done
+
+### M4 Step 7b: Bundled Atkinson Hyperlegible Next & JetBrains Mono fonts + SIL OFL 1.1 licenses (2026-12-29)
+- **Reviewer recommendation (not a decision):** bundled verified upstream static `.ttf` font weights and SIL Open Font License (OFL) 1.1 texts in `:app` with zero new Gradle dependencies:
+  - Added official static `.ttf` binaries under `app/src/main/res/font/`: `atkinson_hyperlegible_next_regular.ttf` (`65,068` B), `atkinson_hyperlegible_next_medium.ttf` (`67,080` B), `atkinson_hyperlegible_next_semibold.ttf` (`66,680` B), `atkinson_hyperlegible_next_bold.ttf` (`66,792` B) from `googlefonts/atkinson-hyperlegible-next`, and `jetbrains_mono_regular.ttf` (`273,900` B), `jetbrains_mono_medium.ttf` (`273,860` B) from `JetBrains/JetBrainsMono` release `v2.304` (all verified with `00 01 00 00` TrueType headers).
+  - Packaged both SIL OFL 1.1 texts under `app/src/main/assets/licenses/` (`OFL-Atkinson-Hyperlegible-Next.txt`, `OFL-JetBrains-Mono.txt`) rather than `res/font/` so AAPT2 accepts them cleanly.
+  - Wired `AtkinsonHyperlegibleNextFontFamily` and `JetBrainsMonoFontFamily` in `app/src/main/java/io/github/arshxm/separ/ui/theme/Type.kt`, replacing the `FontFamily.Default` and `FontFamily.Monospace` placeholders across `SeparTypography` and `SeparEvidenceTextStyle` while keeping all sizes `>= 12.sp`.
+  - Updated `SeparNotices.kt` and `NoticesScreen.kt` to replace `"Typography (Pending Step 7b)"` with dedicated `SIL OFL 1.1` notice entries for **Atkinson Hyperlegible Next** and **JetBrains Mono**, and updated `SeparThemeTokensTest.kt` and `SeparNoticesTest.kt`.
+- Verification (`Observed (agent-run, 2026-12-29)`):
+  - `.\gradlew.bat :app:assembleDebug :app:compileDebugAndroidTestKotlin --rerun-tasks` passed.
+  - Zip inspection of `app/build/outputs/apk/debug/app-debug.apk` confirmed all 6 `res/font/*.ttf` resources and both `assets/licenses/OFL-*.txt` files are packaged in the APK.
+  - `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks` passed.
+  - `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks` ran `1` test (`0` skipped, `0` failures, `0` errors).
+- Automated Gradle test suite: **259 unit tests passing across 29 test suites (`:core`: 212 across 19 suites, `:cli`: 16 in `SeparCliTest`, `:app`: 31 across `CoreLinkageTest`, `SeparThemeTokensTest`, `InstalledPackageMapperTest`, `InstalledAppUiLogicTest`, `ApkScanProgressModelTest`, `SavedReportMapperTest`, `RulesUiLogicTest`, `ReportInspectorModelsTest`, and `SeparNoticesTest`) + 1 `yaraIntegrationTest` with 0 failures, 0 errors, and 0 skipped.**
 
 ### M4 Step 7a: Persistent Settings and in-app Licenses & Notices screen (2026-12-28)
 - **Reviewer recommendation (not a decision):** added `SharedPreferences`-backed Settings persistence and an in-app Licenses & Notices screen in `:app` with zero new Gradle dependencies and no `.ttf` font downloads (fonts remain scheduled for Step 7b):
@@ -688,6 +701,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `.\gradlew.bat test` to verify all 258 existing unit tests across 29 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly.
+2. Run `.\gradlew.bat test` to verify all 259 existing unit tests across 29 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly.
 3. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017, ADR 0020).
-4. M4 Step 7b next: Bundled Atkinson Hyperlegible Next & JetBrains Mono fonts (+ OFL 1.1 licenses) and M4 polish; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.
+4. M4 verification on emulator/device and M5 preparation (on-device YARA-X native bridge) next; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.
