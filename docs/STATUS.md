@@ -7,12 +7,25 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M4: Android App (In Progress)** *(M2's remaining external blockers—GitHub Actions billing and real sample hashes—stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M4 Step 6b: Report Manifest, Signing, and Evidence viewer tabs (2026-12-28)**
-- **Next Step:** **M4 Step 7: Bundled Atkinson Hyperlegible Next & JetBrains Mono fonts (+ OFL licenses), in-app notices, and M4 polish**
+- **Current Step:** **M4 Step 7a: Persistent Settings and in-app Licenses & Notices screen (2026-12-28)**
+- **Next Step:** **M4 Step 7b: Bundled Atkinson Hyperlegible Next & JetBrains Mono fonts (+ OFL 1.1 licenses)**
 
 ---
 
 ## What Is Done
+
+### M4 Step 7a: Persistent Settings and in-app Licenses & Notices screen (2026-12-28)
+- **Reviewer recommendation (not a decision):** added `SharedPreferences`-backed Settings persistence and an in-app Licenses & Notices screen in `:app` with zero new Gradle dependencies and no `.ttf` font downloads (fonts remain scheduled for Step 7b):
+  - Added `SeparPreferences.kt` (`app/src/main/java/io/github/arshxm/separ/data/SeparPreferences.kt`) backed by `"separ_settings"` persisting `expandTechnicalDetailsByDefault` (default `true`).
+  - Wired `SeparApp.kt` to load `expandTechnicalDetailsByDefault` from `SeparPreferences` and persist switch toggles immediately, keeping `SettingsScreen` clean with `SeparVersion.CURRENT`, offline statement, and a clickable `"Licenses & notices"` row.
+  - Added pure-Kotlin `SeparNotices.kt` (`app/src/main/java/io/github/arshxm/separ/ui/settings/SeparNotices.kt`) defining `NoticeItem(name, license, scope, details)` and `SeparNotices.allNotices()` covering Separ (`Apache-2.0`, ADR 0003), Separ Bundled Detection Rules (`DRL 1.1`, ADR 0018, noting rules are licensed separately from the source code), shipped dependencies verified from `gradle/libs.versions.toml` and `releaseRuntimeClasspath` (`ARSCLib`, `Android apksig`, `kaml`, `SnakeYAML Engine KMP`, `kotlinx.serialization`, `Kotlin Standard Library & Coroutines`, `Jetpack Compose & Material 3`, `AndroidX Activity, Core & Lifecycle`, `AndroidX Room`, `AndroidX WorkManager`), and an honest typography note (system default & monospace active; Atkinson Hyperlegible Next and JetBrains Mono OFL 1.1 fonts scheduled for Step 7b).
+  - Added `NoticesScreen.kt` (`app/src/main/java/io/github/arshxm/separ/ui/settings/NoticesScreen.kt`) with `TopAppBar` back navigation + `BackHandler` returning cleanly to `SettingsScreen`, `LazyColumn` (`widthIn(max = 700.dp)`), About section showing `SeparVersion.CURRENT`, and expandable Material 3 notice cards.
+  - Added `SeparNoticesTest.kt` (`app/src/test/java/io/github/arshxm/separ/ui/settings/SeparNoticesTest.kt`, 2 pure JVM unit tests) verifying non-blank fields, unique names, Apache-2.0, DRL 1.1, typography note, and key shipped libraries.
+- Verification (`Observed (agent-run, 2026-12-28)`):
+  - `.\gradlew.bat :app:assembleDebug :app:compileDebugAndroidTestKotlin --rerun-tasks` passed.
+  - `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks` passed.
+  - `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks` ran `1` test (`0` skipped, `0` failures, `0` errors).
+- Automated Gradle test suite: **258 unit tests passing across 29 test suites (`:core`: 212 across 19 suites, `:cli`: 16 in `SeparCliTest`, `:app`: 30 across `CoreLinkageTest`, `SeparThemeTokensTest`, `InstalledPackageMapperTest`, `InstalledAppUiLogicTest`, `ApkScanProgressModelTest`, `SavedReportMapperTest`, `RulesUiLogicTest`, `ReportInspectorModelsTest`, and `SeparNoticesTest`) + 1 `yaraIntegrationTest` with 0 failures, 0 errors, and 0 skipped.**
 
 ### M4 Step 6b: Report Manifest, Signing, and Evidence viewer tabs (2026-12-28)
 - **Reviewer recommendation (not a decision):** replaced the single-list `ReportScreen` with a tabbed Material 3 inspector (`Findings`, `Manifest`, `Signing`, `Evidence`) without adding Gradle dependencies or changing `:core`'s `ScanReport` JSON schema:
@@ -675,6 +688,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `.\gradlew.bat test` to verify all 256 existing unit tests across 28 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly.
+2. Run `.\gradlew.bat test` to verify all 258 existing unit tests across 29 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly.
 3. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017, ADR 0020).
-4. M4 Step 7 next: Bundled Atkinson Hyperlegible Next & JetBrains Mono fonts (+ OFL licenses), in-app notices, and M4 polish; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.
+4. M4 Step 7b next: Bundled Atkinson Hyperlegible Next & JetBrains Mono fonts (+ OFL 1.1 licenses) and M4 polish; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.

@@ -58,6 +58,7 @@ import io.github.arshxm.separ.R
 import io.github.arshxm.separ.core.model.SeparVersion
 import io.github.arshxm.separ.data.SavedReportMapper
 import io.github.arshxm.separ.data.SeparDatabase
+import io.github.arshxm.separ.data.SeparPreferences
 import io.github.arshxm.separ.scan.ApkScanWorker
 import io.github.arshxm.separ.scan.resolveApkDisplayName
 import io.github.arshxm.separ.ui.report.ReportScreen
@@ -66,6 +67,8 @@ import io.github.arshxm.separ.ui.report.SeparReportUiModel
 import io.github.arshxm.separ.ui.rules.RulesScreen
 import io.github.arshxm.separ.ui.scan.ApkScanProgressScreen
 import io.github.arshxm.separ.ui.scan.InstalledAppsScreen
+import io.github.arshxm.separ.ui.settings.NoticesScreen
+import io.github.arshxm.separ.ui.theme.SeparShapes
 import io.github.arshxm.separ.ui.theme.SeparTheme
 import java.io.File
 import java.util.UUID
@@ -82,15 +85,19 @@ private enum class ReportReturnTarget {
 fun SeparApp() {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val separPreferences = remember(context) { SeparPreferences(context) }
     var selectedDestination by rememberSaveable { mutableStateOf(SeparDestination.SCAN) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showNotices by rememberSaveable { mutableStateOf(false) }
     var showInstalledApps by rememberSaveable { mutableStateOf(false) }
     var activeWorkIdString by rememberSaveable { mutableStateOf<String?>(null) }
     var activeApkDisplayName by rememberSaveable { mutableStateOf<String?>(null) }
     var activeOutputReportPath by rememberSaveable { mutableStateOf<String?>(null) }
     var reportReturnTarget by rememberSaveable { mutableStateOf(ReportReturnTarget.SCAN) }
     var currentReport by remember { mutableStateOf<SeparReportUiModel?>(null) }
-    var expandTechnicalDetailsByDefault by rememberSaveable { mutableStateOf(true) }
+    var expandTechnicalDetailsByDefault by rememberSaveable {
+        mutableStateOf(separPreferences.expandTechnicalDetailsByDefault)
+    }
 
     val launchApkScan: (Uri) -> Unit = { uri ->
         val displayName = resolveApkDisplayName(context.contentResolver, uri)
@@ -131,11 +138,24 @@ fun SeparApp() {
     }
 
     if (showSettings) {
-        SettingsScreen(
-            expandTechnicalDetailsByDefault = expandTechnicalDetailsByDefault,
-            onExpandTechnicalDetailsChange = { expandTechnicalDetailsByDefault = it },
-            onBack = { showSettings = false }
-        )
+        if (showNotices) {
+            NoticesScreen(
+                onBack = { showNotices = false }
+            )
+        } else {
+            SettingsScreen(
+                expandTechnicalDetailsByDefault = expandTechnicalDetailsByDefault,
+                onExpandTechnicalDetailsChange = { expanded ->
+                    expandTechnicalDetailsByDefault = expanded
+                    separPreferences.expandTechnicalDetailsByDefault = expanded
+                },
+                onOpenNotices = { showNotices = true },
+                onBack = {
+                    showNotices = false
+                    showSettings = false
+                }
+            )
+        }
         return
     }
 
@@ -489,6 +509,7 @@ private fun ScanActionRowContent(
 private fun SettingsScreen(
     expandTechnicalDetailsByDefault: Boolean,
     onExpandTechnicalDetailsChange: (Boolean) -> Unit,
+    onOpenNotices: () -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -538,7 +559,7 @@ private fun SettingsScreen(
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
-                        text = "Preview toggle for finding detail sheets (on by default).",
+                        text = "Keep technical evidence and rule metadata expanded when opening a finding.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -563,6 +584,37 @@ private fun SettingsScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            Spacer(modifier = Modifier.height(16.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Surface(
+                onClick = onOpenNotices,
+                shape = SeparShapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Licenses & notices",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Separ license, DRL 1.1 rules notice, and open-source libraries.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
