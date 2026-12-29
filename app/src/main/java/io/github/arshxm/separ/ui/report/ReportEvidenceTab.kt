@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import io.github.arshxm.separ.R
 import io.github.arshxm.separ.core.model.Finding
 import io.github.arshxm.separ.ui.theme.SeparEvidenceTextStyle
+import io.github.arshxm.separ.ui.theme.SeparFindingCardShape
+import io.github.arshxm.separ.ui.theme.SeparTheme
 
 @Composable
 internal fun ReportEvidenceTab(
@@ -55,8 +57,8 @@ internal fun ReportEvidenceTab(
         if (evidenceItems.isEmpty()) {
             item(key = "evidence_empty") {
                 Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = SeparFindingCardShape,
+                    color = SeparTheme.cardContainerColor(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -71,7 +73,7 @@ internal fun ReportEvidenceTab(
             item(key = "evidence_scope_note") {
                 Surface(
                     shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = SeparTheme.cardContainerColor(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -215,16 +217,16 @@ private fun EvidenceItemCard(
     if (onClick != null) {
         Surface(
             onClick = onClick,
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = SeparFindingCardShape,
+            color = SeparTheme.cardContainerColor(),
             modifier = Modifier.fillMaxWidth()
         ) {
             cardContent()
         }
     } else {
         Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = SeparFindingCardShape,
+            color = SeparTheme.cardContainerColor(),
             modifier = Modifier.fillMaxWidth()
         ) {
             cardContent()

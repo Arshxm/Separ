@@ -55,6 +55,9 @@ import io.github.arshxm.separ.scan.ApkScanWorker
 import io.github.arshxm.separ.ui.report.ReportManifestSnapshot
 import io.github.arshxm.separ.ui.report.ReportSigningSnapshot
 import io.github.arshxm.separ.ui.report.SeparReportUiModel
+import io.github.arshxm.separ.ui.theme.SeparFindingCardShape
+import io.github.arshxm.separ.ui.theme.SeparGroupedContainerShape
+import io.github.arshxm.separ.ui.theme.SeparTheme
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -213,8 +216,8 @@ fun ApkScanProgressScreen(
                         ?: workInfo?.outputData?.getString(ApkScanWorker.KEY_ERROR_MESSAGE)
                         ?: "The selected file could not be scanned."
                     Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = SeparFindingCardShape,
+                        color = SeparTheme.cardContainerColor(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -250,8 +253,8 @@ fun ApkScanProgressScreen(
 
                 isCancelled -> {
                     Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = SeparFindingCardShape,
+                        color = SeparTheme.cardContainerColor(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -292,8 +295,8 @@ fun ApkScanProgressScreen(
                     }
 
                     Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = SeparGroupedContainerShape,
+                        color = SeparTheme.cardContainerColor(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {

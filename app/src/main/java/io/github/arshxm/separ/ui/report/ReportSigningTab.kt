@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import io.github.arshxm.separ.R
 import io.github.arshxm.separ.core.signing.SignatureSchemeStatus
 import io.github.arshxm.separ.ui.theme.SeparEvidenceTextStyle
+import io.github.arshxm.separ.ui.theme.SeparFindingCardShape
 import io.github.arshxm.separ.ui.theme.SeparShapes
 import io.github.arshxm.separ.ui.theme.SeparTheme
 
@@ -57,8 +58,8 @@ internal fun ReportSigningTab(
         ) {
             item(key = "signing_unavailable") {
                 Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = SeparFindingCardShape,
+                    color = SeparTheme.cardContainerColor(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -88,8 +89,8 @@ internal fun ReportSigningTab(
         if (signing.isUnreadable) {
             item(key = "signing_unreadable") {
                 Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = SeparFindingCardShape,
+                    color = SeparTheme.cardContainerColor(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -114,8 +115,8 @@ internal fun ReportSigningTab(
         } else {
             item(key = "signing_schemes") {
                 Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = SeparFindingCardShape,
+                    color = SeparTheme.cardContainerColor(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -214,7 +215,7 @@ internal fun ReportSigningTab(
             item(key = "certificates_empty") {
                 Surface(
                     shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = SeparTheme.cardContainerColor(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -311,8 +312,8 @@ private fun CertificateCard(
     var copiedLabel by remember(cert.sha256Fingerprint) { mutableStateOf<String?>(null) }
 
     Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = SeparFindingCardShape,
+        color = SeparTheme.cardContainerColor(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -460,7 +461,7 @@ private fun FingerprintCopyBlock(
 private fun SigningNoteCard(text: String) {
     Surface(
         shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = SeparTheme.cardContainerColor(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Text(

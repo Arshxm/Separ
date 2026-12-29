@@ -11,10 +11,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,9 +42,13 @@ import io.github.arshxm.separ.core.model.Severity
 import io.github.arshxm.separ.data.SavedReportEntity
 import io.github.arshxm.separ.data.SavedReportMapper
 import io.github.arshxm.separ.data.SeparDatabase
+import io.github.arshxm.separ.ui.components.MonogramAvatar
+import io.github.arshxm.separ.ui.components.SeverityCountPill
+import io.github.arshxm.separ.ui.components.TonalBadgePill
+import io.github.arshxm.separ.ui.theme.SeparEvidenceTextStyle
+import io.github.arshxm.separ.ui.theme.SeparFindingCardShape
 import io.github.arshxm.separ.ui.theme.SeparShapes
-import java.text.DateFormat
-import java.util.Date
+import io.github.arshxm.separ.ui.theme.SeparTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -125,12 +128,13 @@ fun ReportsScreen(
                                 .semantics { heading() }
                         )
                     }
-                    items(
+                    itemsIndexed(
                         items = reportsList,
-                        key = { it.id }
-                    ) { entity ->
+                        key = { _, item -> item.id }
+                    ) { index, entity ->
                         SavedReportCard(
                             entity = entity,
+                            useAlternateMonogram = index % 2 == 1,
                             onClick = { onOpenReport(SavedReportMapper.toUiModel(entity)) },
                             onRequestDelete = { pendingDelete = entity }
                         )
@@ -174,6 +178,7 @@ fun ReportsScreen(
 @Composable
 private fun SavedReportCard(
     entity: SavedReportEntity,
+    useAlternateMonogram: Boolean,
     onClick: () -> Unit,
     onRequestDelete: () -> Unit
 ) {
@@ -183,26 +188,42 @@ private fun SavedReportCard(
         "APK file"
     }
     val formattedTime = remember(entity.createdAtEpochMs) {
-        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-            .format(Date(entity.createdAtEpochMs))
+        ReportSummaryLogic.formatRelativeDayLabel(entity.createdAtEpochMs)
+    }
+    val monogramContainer = if (useAlternateMonogram) {
+        MaterialTheme.colorScheme.tertiaryContainer
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer
+    }
+    val monogramContent = if (useAlternateMonogram) {
+        MaterialTheme.colorScheme.onTertiaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSecondaryContainer
     }
 
     Surface(
         onClick = onClick,
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = SeparFindingCardShape,
+        color = SeparTheme.cardContainerColor(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(start = 16.dp, top = 14.dp, end = 8.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                MonogramAvatar(
+                    initial = ReportSummaryLogic.extractMonogramInitial(entity.title),
+                    containerColor = monogramContainer,
+                    contentColor = monogramContent,
+                    size = 40.dp
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = entity.title,
@@ -213,7 +234,7 @@ private fun SavedReportCard(
                     )
                     Text(
                         text = entity.subtitlePackageOrFile,
-                        style = MaterialTheme.typography.bodyMedium.copy(
+                        style = SeparEvidenceTextStyle.copy(
                             textDirection = TextDirection.Ltr
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -230,70 +251,49 @@ private fun SavedReportCard(
                 }
             }
 
-            Text(
-                text = "$modeLabel · $formattedTime",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(end = 8.dp)
+            ) {
+                TonalBadgePill(
+                    text = modeLabel,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    shape = SeparShapes.small
+                )
+                Text(
+                    text = formattedTime,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.CenterVertically)
+                )
+            }
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(top = 2.dp, end = 8.dp)
+                modifier = Modifier.padding(end = 8.dp)
             ) {
                 if (entity.totalFindings == 0) {
-                    Surface(
-                        shape = SeparShapes.small,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    ) {
-                        Text(
-                            text = "0 findings",
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
+                    TonalBadgePill(
+                        text = "0 findings",
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        shape = SeparShapes.small
+                    )
                 } else {
                     if (entity.maliciousCount > 0) {
-                        SeverityCountChip(severity = Severity.MALICIOUS, count = entity.maliciousCount)
+                        SeverityCountPill(severity = Severity.MALICIOUS, count = entity.maliciousCount)
                     }
                     if (entity.suspiciousCount > 0) {
-                        SeverityCountChip(severity = Severity.SUSPICIOUS, count = entity.suspiciousCount)
+                        SeverityCountPill(severity = Severity.SUSPICIOUS, count = entity.suspiciousCount)
                     }
                     if (entity.infoCount > 0) {
-                        SeverityCountChip(severity = Severity.INFO, count = entity.infoCount)
+                        SeverityCountPill(severity = Severity.INFO, count = entity.infoCount)
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun SeverityCountChip(
-    severity: Severity,
-    count: Int
-) {
-    val spec = severitySpec(severity)
-    Surface(
-        shape = SeparShapes.small,
-        color = spec.roleColors.container,
-        contentColor = spec.roleColors.onContainer
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                painter = painterResource(spec.iconRes),
-                contentDescription = null,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = "$count ${spec.label.lowercase()}",
-                style = MaterialTheme.typography.labelMedium
-            )
         }
     }
 }

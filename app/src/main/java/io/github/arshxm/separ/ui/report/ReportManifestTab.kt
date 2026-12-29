@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import io.github.arshxm.separ.core.manifest.ComponentType
 import io.github.arshxm.separ.ui.scan.formatVersionSummary
 import io.github.arshxm.separ.ui.theme.SeparEvidenceTextStyle
+import io.github.arshxm.separ.ui.theme.SeparFindingCardShape
 import io.github.arshxm.separ.ui.theme.SeparShapes
 import io.github.arshxm.separ.ui.theme.SeparTheme
 
@@ -46,8 +47,8 @@ internal fun ReportManifestTab(
         ) {
             item(key = "manifest_unavailable") {
                 Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = SeparFindingCardShape,
+                    color = SeparTheme.cardContainerColor(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -99,8 +100,8 @@ internal fun ReportManifestTab(
     ) {
         item(key = "package_overview") {
             Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = SeparFindingCardShape,
+                color = SeparTheme.cardContainerColor(),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -140,8 +141,8 @@ internal fun ReportManifestTab(
 
         item(key = "application_flags") {
             Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = SeparFindingCardShape,
+                color = SeparTheme.cardContainerColor(),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -188,7 +189,7 @@ internal fun ReportManifestTab(
             item(key = "permissions_empty") {
                 Surface(
                     shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = SeparTheme.cardContainerColor(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -206,7 +207,7 @@ internal fun ReportManifestTab(
             ) { _, permission ->
                 Surface(
                     shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = SeparTheme.cardContainerColor(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     SelectionContainer {
@@ -235,7 +236,7 @@ internal fun ReportManifestTab(
                 item(key = "group_empty_$groupTitle") {
                     Surface(
                         shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = SeparTheme.cardContainerColor(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
@@ -289,8 +290,8 @@ private fun ManifestKeyValueRow(
 @Composable
 private fun ManifestComponentCard(component: ReportComponentSnapshot) {
     Surface(
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = SeparFindingCardShape,
+        color = SeparTheme.cardContainerColor(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(

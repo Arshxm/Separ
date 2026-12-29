@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import io.github.arshxm.separ.R
@@ -65,23 +66,25 @@ internal fun sourceLabel(source: Source): String = when (source) {
 @Composable
 internal fun SeverityBadge(
     severity: Severity,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shape: Shape = SeparShapes.small
 ) {
     val spec = severitySpec(severity)
     Surface(
-        shape = SeparShapes.small,
+        shape = shape,
         color = spec.roleColors.container,
         contentColor = spec.roleColors.onContainer,
         modifier = modifier
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Icon(
                 painter = painterResource(spec.iconRes),
                 contentDescription = null,
+                tint = spec.roleColors.color,
                 modifier = Modifier.size(16.dp)
             )
             Text(

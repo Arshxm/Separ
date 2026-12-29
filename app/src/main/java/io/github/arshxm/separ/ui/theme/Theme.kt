@@ -10,8 +10,11 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+
+private val LocalSeparIsDark = staticCompositionLocalOf { false }
 
 val LightSeparColorScheme = lightColorScheme(
     primary = LightPrimary,
@@ -81,6 +84,23 @@ object SeparTheme {
         @ReadOnlyComposable
         get() = LocalSeparSeverityColors.current
 
+    val isDark: Boolean
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalSeparIsDark.current
+
+    /**
+     * Reviewer recommendation (not a decision): keeps Dark cards at surfaceContainer (#1A2224)
+     * on #111719 surface while Light cards remain surfaceContainerLow (#EFF4F7).
+     */
+    @Composable
+    @ReadOnlyComposable
+    fun cardContainerColor(): Color = if (isDark) {
+        MaterialTheme.colorScheme.surfaceContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+
     /**
      * Separ Material 3 theme per DESIGN.md section 6.
      * Dynamic color defaults to false so documentation and severity roles remain consistent;
@@ -104,7 +124,10 @@ object SeparTheme {
 
         val severityColors = if (darkTheme) DarkSeparSeverityColors else LightSeparSeverityColors
 
-        CompositionLocalProvider(LocalSeparSeverityColors provides severityColors) {
+        CompositionLocalProvider(
+            LocalSeparSeverityColors provides severityColors,
+            LocalSeparIsDark provides darkTheme
+        ) {
             MaterialTheme(
                 colorScheme = colorScheme,
                 typography = SeparTypography,

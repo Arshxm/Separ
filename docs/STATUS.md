@@ -7,12 +7,26 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M4: Android App (In Progress)** *(M2's remaining external blockers—GitHub Actions billing and real sample hashes—stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M4 Step 8: Instrumented UI and runtime persistence verification on Android emulator (2026-12-29)**
+- **Current Step:** **M4 Step 9: Material 3 Expressive UI polish (Stitch v2-r2) (2026-12-29)**
 - **Next Step:** **M5 preparation (signed rule bundles and on-device YARA-X native bridge)**
 
 ---
 
 ## What Is Done
+
+### M4 Step 9: Material 3 Expressive UI polish (Stitch v2-r2) (2026-12-29)
+- **Reviewer recommendation (not a decision):** ported the approved `v2-r2` Material 3 Expressive polish into `:app` using zero new Gradle dependencies, keeping `:core`, `:cli`, `ScanReport` JSON schema, Room v2 schema, `DESIGN.md`, `AGENTS.md`, ADR 0017, and ADR 0020 unchanged:
+  - Added theme/shape tokens and shared Expressive components (`Theme.kt`, `Shape.kt`, `SeparExpressiveComponents.kt`, `SeverityDisplay.kt`, plus 3 RTL-mirrored/vector icons `ic_arrow_forward_24.xml`, `ic_chevron_right_24.xml`, `ic_verified_user_24.xml`): exposed `SeparTheme.isDark` and `SeparTheme.cardContainerColor()` so Dark cards cleanly separate (`surfaceContainer` `#1A2224` on `#111719` `surface`) without hardcoding hex values inside screens, alongside `OfflineStatusPill`, `MonogramAvatar`, `TonalBadgePill`, `SeverityIconTile`, and `SeverityCountPill`.
+  - Updated `SeparApp.kt` (`ScanHomeScreen`, `SeparMainScaffold`, `SettingsScreen`): added bold `"Separ"` top bar title + `• Offline` pill, `24.dp` featured `"Pick an APK file"` card (`primary`/`onPrimary` in Light; `primaryContainer`/`onPrimaryContainer` in Dark) and `"Scan installed apps"` tonal card (`surfaceContainerHigh`), live-counted `"9 bundled rules active"` status bar linking to `Rules`, `"Recent reports"` `20.dp` grouped container backed by `SavedReportDao` with `MonogramAvatar`s and severity pills, `secondaryContainer` active indicator on `NavigationBar`/`NavigationRail`, and `16.dp` tonal cards in `SettingsScreen`.
+  - Updated `ReportScreen.kt`, `FindingDetailSheet.kt`, and `ReportSummaryLogic.kt`: added tonal circular `Share JSON` action, `20.dp` Summary Header Card (`44.dp` monogram, monospace package/file subtitle, version + `"APK file"` / `"Installed app"` pill, copyable truncated `SHA-256` chip, calm finding summary via `ReportSummaryLogic.formatPlainFindingSummary`, and honest scope note), severity-grouped `16.dp` finding cards with `SeverityIconTile` and full-pill confidence badges, and polished `FindingDetailSheet` with full-pill severity/confidence chips and hairline-divided metadata rows.
+  - Applied cohesive `16.dp`/`20.dp` container and Dark surface parity across `ReportsScreen.kt`, `RulesScreen.kt`, `RuleDetailSheet.kt`, `InstalledAppsScreen.kt`, `ApkScanProgressScreen.kt`, `NoticesScreen.kt`, `ReportManifestTab.kt`, `ReportSigningTab.kt`, and `ReportEvidenceTab.kt`.
+  - Added `ReportSummaryLogicTest.kt` (`4` pure JVM unit tests covering `extractMonogramInitial`, `formatPlainFindingSummary`, `formatTruncatedSha256`, and `formatRelativeDayLabel`).
+- Verification (`Observed (agent-run, 2026-12-29)`, Android emulator API 34):
+  - `.\gradlew.bat :app:assembleDebug :app:compileDebugAndroidTestKotlin --rerun-tasks` passed.
+  - `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks` passed (`3 file(s) checked, 0 violations.`; `204 files checked, 12 in spike/.`).
+  - `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks` ran `1` test (`0` skipped, `0` failures, `0` errors).
+  - `.\gradlew.bat :app:connectedDebugAndroidTest --rerun-tasks` passed: **7 connected Android tests passing across 2 suites (`SeparAppUiTest`: 3, `SeparRuntimePersistenceTest`: 4; 0 skipped, 0 failures, 0 errors).**
+- Automated Gradle test suite: **263 unit tests passing across 30 test suites (`:core`: 212 across 19 suites, `:cli`: 16 in `SeparCliTest`, `:app`: 35 across `CoreLinkageTest`, `SeparThemeTokensTest`, `InstalledPackageMapperTest`, `InstalledAppUiLogicTest`, `ApkScanProgressModelTest`, `SavedReportMapperTest`, `RulesUiLogicTest`, `ReportInspectorModelsTest`, `ReportSummaryLogicTest`, and `SeparNoticesTest`) + 7 connected Android tests across 2 suites + 1 `yaraIntegrationTest` with 0 failures, 0 errors, and 0 skipped.**
 
 ### M4 Step 8: Instrumented UI and runtime persistence verification on Android emulator (2026-12-29)
 - **Reviewer recommendation (not a decision):** replaced template `ExampleInstrumentedTest.kt` with real Compose UI and Android runtime persistence instrumented tests under `app/src/androidTest/java/io/github/arshxm/separ/` using zero new Gradle dependencies:

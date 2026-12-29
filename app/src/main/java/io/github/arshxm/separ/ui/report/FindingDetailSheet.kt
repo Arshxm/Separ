@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,10 +44,11 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import io.github.arshxm.separ.R
 import io.github.arshxm.separ.core.model.Finding
+import io.github.arshxm.separ.ui.components.TonalBadgePill
 import io.github.arshxm.separ.ui.theme.SeparBottomSheetShape
 import io.github.arshxm.separ.ui.theme.SeparEvidenceBlockShape
 import io.github.arshxm.separ.ui.theme.SeparEvidenceTextStyle
-import io.github.arshxm.separ.ui.theme.SeparShapes
+import io.github.arshxm.separ.ui.theme.SeparTheme
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -64,11 +66,17 @@ fun FindingDetailSheet(
         mutableStateOf(false)
     }
 
+    val evidenceContainerColor = if (SeparTheme.isDark) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = SeparBottomSheetShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = SeparTheme.cardContainerColor()
     ) {
         Column(
             modifier = Modifier
@@ -82,18 +90,16 @@ fun FindingDetailSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SeverityBadge(severity = finding.severity)
-                Surface(
-                    shape = SeparShapes.small,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                ) {
-                    Text(
-                        text = "${confidenceLabel(finding.confidence)} confidence",
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
+                SeverityBadge(
+                    severity = finding.severity,
+                    shape = CircleShape
+                )
+                TonalBadgePill(
+                    text = "${confidenceLabel(finding.confidence)} confidence",
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    shape = CircleShape
+                )
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
@@ -159,19 +165,6 @@ fun FindingDetailSheet(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    DetailMetadataRow(label = "Rule ID", value = finding.id, isLiteral = true)
-                    DetailMetadataRow(label = "Source", value = sourceLabel(finding.source))
-                    DetailMetadataRow(label = "Confidence", value = confidenceLabel(finding.confidence))
-
-                    if (finding.location.isNotBlank()) {
-                        DetailMetadataRow(label = "Location", value = finding.location, isLiteral = true)
-                    }
-
-                    // Show author ONLY when non-null (ADR 0020)
-                    finding.author?.let { author ->
-                        DetailMetadataRow(label = "Author", value = author)
-                    }
-
                     if (finding.evidence.isNotBlank()) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
@@ -194,7 +187,9 @@ fun FindingDetailSheet(
                                     }
                                 ) {
                                     Icon(
-                                        painter = painterResource(R.drawable.ic_copy_24),
+                                        painter = painterResource(
+                                            if (evidenceCopied) R.drawable.ic_check_24 else R.drawable.ic_copy_24
+                                        ),
                                         contentDescription = "Copy evidence",
                                         modifier = Modifier.size(20.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -203,7 +198,7 @@ fun FindingDetailSheet(
                             }
                             Surface(
                                 shape = SeparEvidenceBlockShape,
-                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                color = evidenceContainerColor,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 SelectionContainer {
@@ -222,7 +217,26 @@ fun FindingDetailSheet(
                         }
                     }
 
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    DetailMetadataRow(label = "Rule ID", value = finding.id, isLiteral = true)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    DetailMetadataRow(label = "Source", value = sourceLabel(finding.source))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    DetailMetadataRow(label = "Confidence", value = confidenceLabel(finding.confidence))
+
+                    if (finding.location.isNotBlank()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        DetailMetadataRow(label = "Location", value = finding.location, isLiteral = true)
+                    }
+
+                    // Show author ONLY when non-null (ADR 0020)
+                    finding.author?.let { author ->
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        DetailMetadataRow(label = "Author", value = author)
+                    }
+
                     if (finding.references.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(4.dp)

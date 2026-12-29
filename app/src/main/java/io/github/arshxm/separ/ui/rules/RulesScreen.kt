@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -47,10 +48,13 @@ import io.github.arshxm.separ.R
 import io.github.arshxm.separ.core.model.Severity
 import io.github.arshxm.separ.core.rules.YamlRule
 import io.github.arshxm.separ.scan.AndroidInstalledAppProvider
-import io.github.arshxm.separ.ui.report.SeverityBadge
+import io.github.arshxm.separ.ui.components.SeverityIconTile
+import io.github.arshxm.separ.ui.components.TonalBadgePill
 import io.github.arshxm.separ.ui.report.confidenceLabel
 import io.github.arshxm.separ.ui.report.severitySpec
 import io.github.arshxm.separ.ui.theme.SeparEvidenceTextStyle
+import io.github.arshxm.separ.ui.theme.SeparFindingCardShape
+import io.github.arshxm.separ.ui.theme.SeparTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -162,12 +166,12 @@ fun RulesScreen(
                                 modifier = Modifier.semantics { heading() }
                             )
                             Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                shape = SeparFindingCardShape,
+                                color = SeparTheme.cardContainerColor(),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(12.dp),
+                                    modifier = Modifier.padding(14.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
@@ -190,6 +194,7 @@ fun RulesScreen(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
                             modifier = Modifier.fillMaxWidth(),
+                            shape = SeparFindingCardShape,
                             singleLine = true,
                             placeholder = { Text("Search rules by title, ID, or author") },
                             leadingIcon = {
@@ -221,7 +226,15 @@ fun RulesScreen(
                             FilterChip(
                                 selected = selectedSeverities.isEmpty(),
                                 onClick = { selectedSeverities = emptySet() },
-                                label = { Text("All (${allRules.size})") }
+                                shape = CircleShape,
+                                border = null,
+                                label = { Text("All (${allRules.size})") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             )
                             for (severity in listOf(Severity.MALICIOUS, Severity.SUSPICIOUS, Severity.INFO)) {
                                 val spec = severitySpec(severity)
@@ -236,6 +249,8 @@ fun RulesScreen(
                                             selectedSeverities + severity
                                         }
                                     },
+                                    shape = CircleShape,
+                                    border = null,
                                     leadingIcon = {
                                         Icon(
                                             painter = painterResource(spec.iconRes),
@@ -247,7 +262,10 @@ fun RulesScreen(
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = spec.roleColors.container,
                                         selectedLabelColor = spec.roleColors.onContainer,
-                                        selectedLeadingIconColor = spec.roleColors.onContainer
+                                        selectedLeadingIconColor = spec.roleColors.color,
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        iconColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 )
                             }
@@ -257,8 +275,8 @@ fun RulesScreen(
                     if (filteredRules.isEmpty()) {
                         item(key = "rules_empty") {
                             Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                shape = SeparFindingCardShape,
+                                color = SeparTheme.cardContainerColor(),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(16.dp)) {
@@ -311,48 +329,51 @@ private fun RuleCard(
 ) {
     Surface(
         onClick = onClick,
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = SeparFindingCardShape,
+        color = SeparTheme.cardContainerColor(),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            SeverityIconTile(severity = rule.resolvedSeverity)
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                SeverityBadge(severity = rule.resolvedSeverity)
                 Text(
-                    text = "${confidenceLabel(rule.resolvedConfidence)} confidence · YAML",
+                    text = rule.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = rule.id,
+                    style = SeparEvidenceTextStyle.copy(
+                        textDirection = TextDirection.Ltr
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = rule.explanation,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                text = rule.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = rule.id,
-                style = SeparEvidenceTextStyle.copy(
-                    textDirection = TextDirection.Ltr
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = rule.explanation,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+
+            TonalBadgePill(
+                text = confidenceLabel(rule.resolvedConfidence),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shape = CircleShape
             )
         }
     }

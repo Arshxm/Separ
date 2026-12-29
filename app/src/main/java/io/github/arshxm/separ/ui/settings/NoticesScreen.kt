@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,7 +40,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.arshxm.separ.R
 import io.github.arshxm.separ.core.model.SeparVersion
-import io.github.arshxm.separ.ui.theme.SeparShapes
+import io.github.arshxm.separ.ui.components.TonalBadgePill
+import io.github.arshxm.separ.ui.theme.SeparFindingCardShape
+import io.github.arshxm.separ.ui.theme.SeparTheme
 
 private val DefaultExpandedNoticeNames = setOf(
     "Separ (Application & Core Engine)",
@@ -89,8 +92,8 @@ fun NoticesScreen(
         ) {
             item(key = "about_separ") {
                 Surface(
-                    shape = SeparShapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = SeparFindingCardShape,
+                    color = SeparTheme.cardContainerColor(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -148,8 +151,8 @@ private fun NoticeCard(
 
     Surface(
         onClick = { expanded = !expanded },
-        shape = SeparShapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = SeparFindingCardShape,
+        color = SeparTheme.cardContainerColor(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -188,17 +191,12 @@ private fun NoticeCard(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-            Surface(
-                shape = SeparShapes.small,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-            ) {
-                Text(
-                    text = notice.license,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-            }
+            TonalBadgePill(
+                text = notice.license,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                shape = CircleShape
+            )
 
             AnimatedVisibility(visible = expanded) {
                 Column(modifier = Modifier.fillMaxWidth()) {

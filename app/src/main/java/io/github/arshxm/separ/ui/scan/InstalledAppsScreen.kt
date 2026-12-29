@@ -12,7 +12,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,7 +49,12 @@ import io.github.arshxm.separ.scan.AndroidInstalledAppProvider
 import io.github.arshxm.separ.scan.InstalledAppRuleRunner
 import io.github.arshxm.separ.scan.InstalledAppScanResult
 import io.github.arshxm.separ.scan.InstalledAppSummary
-import io.github.arshxm.separ.ui.theme.SeparShapes
+import io.github.arshxm.separ.ui.components.MonogramAvatar
+import io.github.arshxm.separ.ui.components.TonalBadgePill
+import io.github.arshxm.separ.ui.report.ReportSummaryLogic
+import io.github.arshxm.separ.ui.theme.SeparEvidenceTextStyle
+import io.github.arshxm.separ.ui.theme.SeparFindingCardShape
+import io.github.arshxm.separ.ui.theme.SeparTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -177,6 +183,7 @@ fun InstalledAppsScreen(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     modifier = Modifier.fillMaxWidth(),
+                    shape = SeparFindingCardShape,
                     singleLine = true,
                     placeholder = { Text("Search by app or package name") },
                     leadingIcon = {
@@ -227,8 +234,8 @@ fun InstalledAppsScreen(
                 val activeScan = pendingScanApp
                 if (activeScan != null) {
                     Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = SeparFindingCardShape,
+                        color = SeparTheme.cardContainerColor(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -248,8 +255,8 @@ fun InstalledAppsScreen(
                 val currentScanError = scanError
                 if (currentScanError != null) {
                     Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = SeparFindingCardShape,
+                        color = SeparTheme.cardContainerColor(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -333,16 +340,20 @@ fun InstalledAppsScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 24.dp)
                     ) {
-                        items(
+                        itemsIndexed(
                             items = filteredApps,
-                            key = { it.packageName }
-                        ) { app ->
+                            key = { _, item -> item.packageName }
+                        ) { index, app ->
                             InstalledAppRow(
                                 app = app,
+                                useAlternateMonogram = index % 2 == 1,
                                 enabled = pendingScanApp == null,
                                 onClick = { pendingScanApp = app }
                             )
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
                         }
                     }
                 }
@@ -354,56 +365,76 @@ fun InstalledAppsScreen(
 @Composable
 private fun InstalledAppRow(
     app: InstalledAppSummary,
+    useAlternateMonogram: Boolean,
     enabled: Boolean,
     onClick: () -> Unit
 ) {
-    Column(
+    val monogramContainer = if (useAlternateMonogram) {
+        MaterialTheme.colorScheme.tertiaryContainer
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer
+    }
+    val monogramContent = if (useAlternateMonogram) {
+        MaterialTheme.colorScheme.onTertiaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    }
+
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        MonogramAvatar(
+            initial = ReportSummaryLogic.extractMonogramInitial(app.appLabel),
+            containerColor = monogramContainer,
+            contentColor = monogramContent,
+            size = 40.dp
+        )
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(
-                text = app.appLabel,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            if (app.isSystemApp) {
-                Surface(
-                    shape = SeparShapes.small,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                ) {
-                    Text(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = app.appLabel,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (app.isSystemApp) {
+                    TonalBadgePill(
                         text = "System",
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        shape = CircleShape
                     )
                 }
             }
+            Text(
+                text = app.packageName,
+                style = SeparEvidenceTextStyle.copy(
+                    textDirection = TextDirection.Ltr
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = formatVersionSummary(app.versionName, app.versionCode),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-        Text(
-            text = app.packageName,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                textDirection = TextDirection.Ltr
-            ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = formatVersionSummary(app.versionName, app.versionCode),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }

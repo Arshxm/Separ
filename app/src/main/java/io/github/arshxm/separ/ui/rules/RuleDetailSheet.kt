@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -27,12 +28,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import io.github.arshxm.separ.core.rules.YamlRule
+import io.github.arshxm.separ.ui.components.TonalBadgePill
 import io.github.arshxm.separ.ui.report.SeverityBadge
 import io.github.arshxm.separ.ui.report.confidenceLabel
 import io.github.arshxm.separ.ui.theme.SeparBottomSheetShape
 import io.github.arshxm.separ.ui.theme.SeparEvidenceBlockShape
 import io.github.arshxm.separ.ui.theme.SeparEvidenceTextStyle
-import io.github.arshxm.separ.ui.theme.SeparShapes
+import io.github.arshxm.separ.ui.theme.SeparTheme
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -43,11 +45,17 @@ fun RuleDetailSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val matchLines = remember(rule.id) { summarizeRuleMatch(rule) }
 
+    val matchBlockColor = if (SeparTheme.isDark) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = SeparBottomSheetShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = SeparTheme.cardContainerColor()
     ) {
         Column(
             modifier = Modifier
@@ -60,18 +68,16 @@ fun RuleDetailSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SeverityBadge(severity = rule.resolvedSeverity)
-                Surface(
-                    shape = SeparShapes.small,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                ) {
-                    Text(
-                        text = "${confidenceLabel(rule.resolvedConfidence)} confidence",
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
+                SeverityBadge(
+                    severity = rule.resolvedSeverity,
+                    shape = CircleShape
+                )
+                TonalBadgePill(
+                    text = "${confidenceLabel(rule.resolvedConfidence)} confidence",
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    shape = CircleShape
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -108,7 +114,7 @@ fun RuleDetailSheet(
                 Spacer(modifier = Modifier.height(8.dp))
                 Surface(
                     shape = SeparEvidenceBlockShape,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = matchBlockColor,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     SelectionContainer {

@@ -17,3 +17,9 @@ val SeparShapes = Shapes(
 
 val SeparEvidenceBlockShape = RoundedCornerShape(8.dp)
 val SeparBottomSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+
+// Reviewer recommendation (not a decision): Material 3 Expressive container shapes (Stitch v2-r2)
+val SeparExpressiveActionShape = RoundedCornerShape(24.dp)
+val SeparGroupedContainerShape = RoundedCornerShape(20.dp)
+val SeparFindingCardShape = RoundedCornerShape(16.dp)
+val SeparMonogramShape = RoundedCornerShape(12.dp)
