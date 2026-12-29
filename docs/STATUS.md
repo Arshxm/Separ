@@ -7,12 +7,23 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M4: Android App (In Progress)** *(M2's remaining external blockers—GitHub Actions billing and real sample hashes—stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M4 Step 7b: Bundled Atkinson Hyperlegible Next & JetBrains Mono fonts + SIL OFL 1.1 licenses (2026-12-29)**
-- **Next Step:** **M4 verification on emulator/device and M5 preparation (on-device YARA-X native bridge)**
+- **Current Step:** **M4 Step 8: Instrumented UI and runtime persistence verification on Android emulator (2026-12-29)**
+- **Next Step:** **M5 preparation (signed rule bundles and on-device YARA-X native bridge)**
 
 ---
 
 ## What Is Done
+
+### M4 Step 8: Instrumented UI and runtime persistence verification on Android emulator (2026-12-29)
+- **Reviewer recommendation (not a decision):** replaced template `ExampleInstrumentedTest.kt` with real Compose UI and Android runtime persistence instrumented tests under `app/src/androidTest/java/io/github/arshxm/separ/` using zero new Gradle dependencies:
+  - Added `SeparAppUiTest.kt` (`3` Compose UI tests via `createAndroidComposeRule<MainActivity>()`): verifies top-level `Scan` / `Reports` / `Rules` navigation, loading of the `9` bundled YAML rules + `RuleDetailSheet`, `Settings` persistence of `"Expand technical details by default"` via `SeparPreferences`, `NoticesScreen` (`Apache-2.0`, `DRL 1.1`, `Atkinson Hyperlegible Next`, `JetBrains Mono`), and scanning `io.github.arshxm.separ` from `InstalledAppsScreen` through all `4` Report tabs (`Findings`, `Manifest`, `Signing`, `Evidence`) and `FindingDetailSheet`.
+  - Added `SeparRuntimePersistenceTest.kt` (`4` runtime tests): verifies `Room.inMemoryDatabaseBuilder` insert / newest-first observation / `deleteById`, `SeparDatabase.MIGRATION_1_2` on a real SQLite v1 schema preserving legacy rows with `null` snapshots, `ReportJsonSharer.writeExportFile` + `FileProvider.getUriForFile` stream readability, and `AndroidInstalledAppProvider` + `InstalledAppRuleRunner` finding `vuln-debuggable` and `sign-debug-cert` on the debug APK.
+- Verification (`Observed (agent-run, 2026-12-29)`, Android emulator API 34, `x86_64`):
+  - `.\gradlew.bat :app:connectedDebugAndroidTest --rerun-tasks` passed: **7 connected Android tests passing across 2 suites (`SeparAppUiTest`: 3, `SeparRuntimePersistenceTest`: 4; 0 skipped, 0 failures, 0 errors).**
+  - `.\gradlew.bat :app:assembleDebug :app:compileDebugAndroidTestKotlin --rerun-tasks` passed.
+  - `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks` passed.
+  - `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks` ran `1` test (`0` skipped, `0` failures, `0` errors).
+- Automated Gradle test suite: **259 unit tests passing across 29 test suites (`:core`: 212 across 19 suites, `:cli`: 16 in `SeparCliTest`, `:app`: 31 across `CoreLinkageTest`, `SeparThemeTokensTest`, `InstalledPackageMapperTest`, `InstalledAppUiLogicTest`, `ApkScanProgressModelTest`, `SavedReportMapperTest`, `RulesUiLogicTest`, `ReportInspectorModelsTest`, and `SeparNoticesTest`) + 7 connected Android tests across 2 suites + 1 `yaraIntegrationTest` with 0 failures, 0 errors, and 0 skipped.**
 
 ### M4 Step 7b: Bundled Atkinson Hyperlegible Next & JetBrains Mono fonts + SIL OFL 1.1 licenses (2026-12-29)
 - **Reviewer recommendation (not a decision):** bundled verified upstream static `.ttf` font weights and SIL Open Font License (OFL) 1.1 texts in `:app` with zero new Gradle dependencies:
@@ -701,6 +712,6 @@ Before making the repository public or publishing to a public remote, complete e
 ## How to Resume
 
 1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `.\gradlew.bat test` to verify all 259 existing unit tests across 29 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly.
+2. Run `.\gradlew.bat test` to verify all 259 existing unit tests across 29 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly, and `.\gradlew.bat :app:connectedDebugAndroidTest` on an API 31+ emulator/device for the 7 connected Android tests.
 3. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017, ADR 0020).
-4. M4 verification on emulator/device and M5 preparation (on-device YARA-X native bridge) next; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.
+4. M5 preparation (signed rule bundles and on-device YARA-X native bridge) next; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.
