@@ -1504,3 +1504,13 @@ The following items remain unverified engineering proposals or platform limits p
 - **Consequences (if accepted):**
   - Golden JSON report includes `"author"` on every `Finding` (`"author":"Separ"` on the 2 golden YAML findings).
   - External consumers using `ignoreUnknownKeys = true` stay compatible; ADR 0017 remains `Proposed` with sections 6.6 and 6.7 unchanged.
+
+---
+
+## Implementation notes (pre-M5): yara-x 1.25.0 .yarc header version and metadata preservation (2026-12-31)
+- **Governance & ADR status:** Reviewer recommendation (not a decision). `ADR 0017` (`Status: Proposed`, sections 6.6 and 6.7 unchanged) and `ADR 0020` (`Status: Proposed`) remain unedited.
+- **Observed (agent-run, 2026-12-31) under `spike/` (`yara-x = "=1.25.0"`, `--no-default-features --features modules-dex-elf`):**
+  - Compiling all 3 repository rules under `rules/yara/dex/` with `yara_x::Compiler` and calling `Rules::serialize()` produces a `.yarc` payload starting with magic bytes `b"YARA-X\0\0"` (bytes `0..7`) followed by little-endian `u32` serialization version `14` at bytes `8..11` (`bytes_8_11=[14, 0, 0, 0]`). `Rules::deserialize(...)` reloads all 3 rules cleanly.
+  - Round-tripping a synthetic rule (`Separ_Metadata_Probe`, `$s = "SEPAR_META_PROBE"`) through `Rules::serialize()` -> `Rules::deserialize()` and scanning a matching buffer confirms `matching_rules()` preserves `author` (`MetaValue::String`) and all Separ metadata keys (`severity`, `confidence`, `title`, `explanation`, `reference`, `references`, `date`, `description`) intact.
+  - Round-tripping the 3 real rules under `rules/yara/dex/` (`Android_Loads_Code_At_Runtime`, `Android_Loads_Dex_From_Memory`, `Android_Runs_Shell_Commands`) through `Rules::serialize()` -> `Rules::deserialize()` and inspecting `rules.iter()` plus scanning a synthetic DEX-magic buffer (`dex\n035\0...Ljava/lang/Runtime;\0exec\0`) confirms `author = "Arshxm"` (`MetaValue::String`) and all 8 `YaraRuleLinter.REQUIRED_META_KEYS` survive `.yarc` serialization intact.
+- **Scope note:** This verifies Rust `yara-x 1.25.0` `Rules::serialize` / `Rules::deserialize` metadata and `.yarc` header format `14`; forwarding `Rule::metadata()` across JNI into `:core`'s `RawYaraMatch.meta` belongs to M5 Step 2 (`AndroidYaraScanner`).

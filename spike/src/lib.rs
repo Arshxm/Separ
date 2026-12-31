@@ -490,4 +490,218 @@ mod tests {
         let rc = separ_yara_deliberate_panic();
         assert_eq!(rc, SEPAR_ERR_PANIC);
     }
+
+    fn collect_yara_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let entries = std::fs::read_dir(dir)
+            .unwrap_or_else(|e| panic!("failed to read {}: {e}", dir.display()));
+        for entry in entries {
+            let path = entry.expect("dir entry").path();
+            if path.is_dir() {
+                collect_yara_files(&path, out);
+            } else if matches!(
+                path.extension().and_then(|ext| ext.to_str()),
+                Some("yar") | Some("yara")
+            ) {
+                out.push(path);
+            }
+        }
+    }
+
+    fn compile_repo_yara_rules() -> yara_x::Rules {
+        let rules_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("rules")
+            .join("yara");
+        let mut files = Vec::new();
+        collect_yara_files(&rules_dir, &mut files);
+        files.sort();
+        assert!(
+            !files.is_empty(),
+            "expected .yar/.yara files under {}",
+            rules_dir.display()
+        );
+
+        let mut compiler = yara_x::Compiler::new();
+        for path in &files {
+            let src = std::fs::read_to_string(path)
+                .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
+            compiler
+                .add_source(src.as_str())
+                .unwrap_or_else(|e| panic!("failed to compile {}: {e}", path.display()));
+        }
+        compiler.build()
+    }
+
+    fn collect_string_meta<'r>(
+        rule: &yara_x::Rule<'_, 'r>,
+    ) -> std::collections::BTreeMap<&'r str, &'r str> {
+        let mut map = std::collections::BTreeMap::new();
+        for (key, val) in rule.metadata() {
+            match val {
+                yara_x::MetaValue::String(s) => {
+                    map.insert(key, s);
+                }
+                other => panic!(
+                    "expected string metadata for key '{key}' on rule '{}', got {other:?}",
+                    rule.identifier()
+                ),
+            }
+        }
+        map
+    }
+
+    #[test]
+    fn repo_yara_rules_compile_serialize_header_version_and_deserialize() {
+        let compiled = compile_repo_yara_rules();
+        let serialized = compiled.serialize().expect("serialize compiled rules");
+
+        assert!(
+            serialized.len() >= 12,
+            "serialized .yarc must be at least 12 bytes, got {}",
+            serialized.len()
+        );
+        assert_eq!(
+            &serialized[0..8],
+            b"YARA-X\0\0",
+            "unexpected .yarc magic header"
+        );
+
+        let version = u32::from_le_bytes(serialized[8..12].try_into().unwrap());
+        println!(
+            "YARC_HEADER_SERIALIZATION_VERSION={version} bytes_8_11={:?}",
+            &serialized[8..12]
+        );
+        assert_ne!(version, 0, ".yarc serialization version must be non-zero");
+
+        let deserialized =
+            yara_x::Rules::deserialize(&serialized).expect("deserialize .yarc bytes");
+        assert_eq!(deserialized.iter().count(), compiled.iter().count());
+    }
+
+    #[test]
+    fn yarc_round_trip_preserves_synthetic_separ_metadata_on_scan() {
+        let rule_src = r#"
+rule Separ_Metadata_Probe {
+    meta:
+        author = "Separ Reviewer"
+        severity = "suspicious"
+        confidence = "high"
+        title = "Synthetic metadata probe"
+        explanation = "Synthetic test rule verifying .yarc metadata preservation. This is a reason to look, not a conclusion."
+        reference = "https://example.org/separ-probe"
+        references = "https://example.org/separ-probe"
+        date = "2026-12-31"
+        description = "Verifies all Separ metadata keys survive .yarc round-trip"
+    strings:
+        $s = "SEPAR_META_PROBE" ascii
+    condition:
+        $s
+}
+"#;
+        let mut compiler = yara_x::Compiler::new();
+        compiler
+            .add_source(rule_src)
+            .expect("compile synthetic metadata rule");
+        let compiled = compiler.build();
+        let serialized = compiled.serialize().expect("serialize synthetic rule");
+        let deserialized =
+            yara_x::Rules::deserialize(&serialized).expect("deserialize synthetic rule");
+
+        let mut scanner = yara_x::Scanner::new(&deserialized);
+        let results = scanner
+            .scan(b"header\0SEPAR_META_PROBE\0footer")
+            .expect("scan synthetic probe buffer");
+        let matched: Vec<_> = results.matching_rules().collect();
+        assert_eq!(matched.len(), 1);
+        assert_eq!(matched[0].identifier(), "Separ_Metadata_Probe");
+
+        let meta = collect_string_meta(&matched[0]);
+        let expected = [
+            ("author", "Separ Reviewer"),
+            ("severity", "suspicious"),
+            ("confidence", "high"),
+            ("title", "Synthetic metadata probe"),
+            (
+                "explanation",
+                "Synthetic test rule verifying .yarc metadata preservation. This is a reason to look, not a conclusion.",
+            ),
+            ("reference", "https://example.org/separ-probe"),
+            ("references", "https://example.org/separ-probe"),
+            ("date", "2026-12-31"),
+            (
+                "description",
+                "Verifies all Separ metadata keys survive .yarc round-trip",
+            ),
+        ];
+        assert_eq!(meta.len(), expected.len());
+        for (key, expected_val) in expected {
+            assert_eq!(
+                meta.get(key).copied(),
+                Some(expected_val),
+                "metadata key '{key}' mismatch after .yarc round-trip"
+            );
+        }
+    }
+
+    #[test]
+    fn yarc_round_trip_preserves_real_rules_author_and_required_metadata() {
+        const REQUIRED_KEYS: &[&str] = &[
+            "author",
+            "title",
+            "explanation",
+            "severity",
+            "confidence",
+            "date",
+            "description",
+            "reference",
+        ];
+
+        let compiled = compile_repo_yara_rules();
+        let serialized = compiled.serialize().expect("serialize repo rules");
+        let deserialized =
+            yara_x::Rules::deserialize(&serialized).expect("deserialize repo rules");
+
+        let mut seen_ids = Vec::new();
+        for rule in deserialized.iter() {
+            seen_ids.push(rule.identifier().to_string());
+            let meta = collect_string_meta(&rule);
+            for &key in REQUIRED_KEYS {
+                let val = meta
+                    .get(key)
+                    .unwrap_or_else(|| panic!("missing '{key}' on {}", rule.identifier()));
+                assert!(
+                    !val.trim().is_empty(),
+                    "blank '{key}' on {}",
+                    rule.identifier()
+                );
+            }
+            assert_eq!(meta.get("author").copied(), Some("Arshxm"));
+        }
+        assert_eq!(
+            seen_ids,
+            vec![
+                "Android_Loads_Code_At_Runtime",
+                "Android_Loads_Dex_From_Memory",
+                "Android_Runs_Shell_Commands",
+            ]
+        );
+
+        let mut scanner = yara_x::Scanner::new(&deserialized);
+        let dex_like_buf = b"dex\n035\0\0\0\0Ljava/lang/Runtime;\0exec\0";
+        let results = scanner.scan(dex_like_buf).expect("scan synthetic dex buffer");
+        let matched: Vec<_> = results.matching_rules().collect();
+        assert_eq!(matched.len(), 1);
+        assert_eq!(matched[0].identifier(), "Android_Runs_Shell_Commands");
+
+        let matched_meta = collect_string_meta(&matched[0]);
+        for &key in REQUIRED_KEYS {
+            assert!(
+                matched_meta.contains_key(key),
+                "matched rule missing '{key}' after .yarc round-trip"
+            );
+        }
+        assert_eq!(matched_meta.get("author").copied(), Some("Arshxm"));
+        assert_eq!(matched_meta.get("severity").copied(), Some("info"));
+        assert_eq!(matched_meta.get("confidence").copied(), Some("low"));
+    }
 }

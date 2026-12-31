@@ -6,13 +6,21 @@ This is a living status document tracking the current progress of `Separ`. It is
 
 ## Current Milestone & Step
 
-- **Milestone:** **M4: Android App (In Progress)** *(M2's remaining external blockers—GitHub Actions billing and real sample hashes—stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M4 Step 9: Material 3 Expressive UI polish (Stitch v2-r2) (2026-12-29)**
-- **Next Step:** **M5 preparation (signed rule bundles and on-device YARA-X native bridge)**
+- **Milestone:** **M5: Signed Rule Bundles & On-Device YARA-X Bridge (In Progress)** *(M4 core UI complete; M2's remaining external blockers—GitHub Actions billing and real sample hashes—stay tracked under Open Decisions & TODOs)*
+- **Current Step:** **M5 Step 1: Pre-M5 yara-x 1.25.0 .yarc header & metadata verification (2026-12-31)**
+- **Next Step:** **M5 Step 2: Production Rust-JNI YARA-X bridge (AndroidYaraScanner)**
 
 ---
 
 ## What Is Done
+
+### M5 Step 1: Pre-M5 yara-x 1.25.0 .yarc header & metadata verification (2026-12-31)
+- **Reviewer recommendation (not a decision):** added 3 pre-M5 `.yarc` verification tests in `spike/src/lib.rs` (`#[cfg(test)] mod tests`) without changing `spike/Cargo.toml` (`yara-x = "=1.25.0"`, `modules-dex-elf`), `DESIGN.md`, `AGENTS.md`, `ADR 0017`, or `ADR 0020`:
+  - `repo_yara_rules_compile_serialize_header_version_and_deserialize`: compiles all 3 `.yar` files from `rules/yara/dex/`, serializes to `.yarc`, verifies magic `b"YARA-X\0\0"`, prints and asserts non-zero little-endian `u32` serialization version at bytes `8..11`, and deserializes via `Rules::deserialize`.
+  - `yarc_round_trip_preserves_synthetic_separ_metadata_on_scan`: compiles a synthetic rule with full Separ metadata (`author`, `severity`, `confidence`, `title`, `explanation`, `reference`, `references`, `date`, `description`) and `$s = "SEPAR_META_PROBE"`, serializes to `.yarc`, deserializes, scans a matching buffer, and verifies every metadata key-value pair survives intact as `MetaValue::String`.
+  - `yarc_round_trip_preserves_real_rules_author_and_required_metadata`: verifies all 3 real rules under `rules/yara/dex/` preserve `author = "Arshxm"` and all 8 `YaraRuleLinter.REQUIRED_META_KEYS` via `rules.iter()` and on scanning a synthetic DEX-header buffer matching `Android_Runs_Shell_Commands` after `.yarc` round-trip.
+- Recorded observed `yara-x 1.25.0` `.yarc` header version (`14`, `bytes_8_11=[14, 0, 0, 0]`) and metadata preservation findings in `docs/decision-log.md`.
+- Verification (`Observed (agent-run, 2026-12-31)`): `Push-Location spike ; cargo test --no-default-features --features modules-dex-elf -- --nocapture ; Pop-Location` passed (**7 tests passed, 0 failed** in `spike/src/lib.rs`, observing `YARC_HEADER_SERIALIZATION_VERSION=14 bytes_8_11=[14, 0, 0, 0]`).
 
 ### M4 Step 9: Material 3 Expressive UI polish (Stitch v2-r2) (2026-12-29)
 - **Reviewer recommendation (not a decision):** ported the approved `v2-r2` Material 3 Expressive polish into `:app` using zero new Gradle dependencies, keeping `:core`, `:cli`, `ScanReport` JSON schema, Room v2 schema, `DESIGN.md`, `AGENTS.md`, ADR 0017, and ADR 0020 unchanged:
@@ -706,7 +714,7 @@ This is a living status document tracking the current progress of `Separ`. It is
 8. **App Module Package (Completed 2026-12-26):** `app/` migrated from `com.not.separ` to `io.github.arshxm.separ`, template `ExampleUnitTest.kt` removed (reviewer recommendation), and `ExampleInstrumentedTest.kt` migrated; `:app` remains excluded in `settings.gradle.kts` until M4 (`AGENTS.md` / `ADR 0001`).
 9. **YARA Title/Location Sanitization in `:core` (Implemented 2026-12-26; decided 2026-12-12):** `YaraFindingMapper` now sanitizes `title` (including `ruleId` fallback), `location`, `explanation`, and split `references` with `EvidenceSanitizer` while `:cli` stdout sanitization stays. `SyntheticYaraFindings` (`buildTimeoutFinding` / `buildUnavailableFinding`) sanitization was added as a reviewer recommendation on 2026-12-26 (`Implementation notes (ADR 0017): unscannedEntries finding and SyntheticYaraFindings sanitization (2026-12-26)`).
 10. **`yara-unscanned-entries` Draft Wording (Implemented 2026-12-26; Step 2e Part B item 4 decided 2026-12-12):** `Source.HEURISTIC`, `INFO`/`MEDIUM`, no JSON schema change, sanitized names capped at `5`, error-code detection decided by developer; draft id (`"yara-unscanned-entries"`), title, explanation, empty location, and evidence format are reviewer recommendations pending developer wording approval.
-11. **Rule Author Attribution and Display (`ADR 0020`, `Status: Proposed`, Reviewer recommendation 2026-12-26):** Pending developer approval of `ADR 0020` (`Finding.author: String? = null`, YAML `author` schema requirement, CLI `Author:` metadata line, M4 Android Level 2 placement). Pre-M5 TODO: verify compiled `.yarc` bundles preserve YARA `author` meta (and other required meta) through the Android Rust/JNI bridge.
+11. **Rule Author Attribution and Display (`ADR 0020`, `Status: Proposed`, Reviewer recommendation 2026-12-26):** Pending developer approval of `ADR 0020` (`Finding.author: String? = null`, YAML `author` schema requirement, CLI `Author:` metadata line, M4 Android Level 2 placement). Pre-M5 `.yarc` TODO **verified (2026-12-31, `yara-x = "=1.25.0"`, `modules-dex-elf`)**: `Rules::serialize` / `Rules::deserialize` preserves `author` (`MetaValue::String`) and all required Separ metadata keys for both synthetic and repo `rules/yara/dex/` rules (header serialization version `14` at bytes `8..11`); forwarding `Rule::metadata()` through JNI into `RawYaraMatch.meta` will be implemented in M5 Step 2 (`AndroidYaraScanner`).
 12. **M2 External Blockers (Deferred):** Observe first GitHub Actions run for `.github/workflows/rules.yml` (blocked by a GitHub billing issue); replace placeholder/omitted sample hashes in seed YARA rules and build true-positive/corpus tests once the Android app is ready.
 
 ---
@@ -725,7 +733,7 @@ Before making the repository public or publishing to a public remote, complete e
 
 ## How to Resume
 
-1. Ensure the JDK 17 environment is active (`java -version`).
-2. Run `.\gradlew.bat test` to verify all 259 existing unit tests across 29 suites (`:core`, `:cli`, and `:app:testDebugUnitTest`) pass cleanly, and `.\gradlew.bat :app:connectedDebugAndroidTest` on an API 31+ emulator/device for the 7 connected Android tests.
-3. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017, ADR 0020).
-4. M5 preparation (signed rule bundles and on-device YARA-X native bridge) next; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.
+1. Ensure the JDK 17 environment and Rust toolchain are active (`java -version`, `cargo --version`).
+2. Verify Cargo spike tests (`Push-Location spike ; cargo test --no-default-features --features modules-dex-elf -- --nocapture ; Pop-Location`) and Gradle tests (`.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks`, `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks`).
+3. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017, ADR 0020, and the 2026-12-31 pre-M5 `.yarc` note).
+4. Next: **M5 Step 2: Production Rust-JNI YARA-X bridge (`AndroidYaraScanner`)**; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.
