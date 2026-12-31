@@ -6,13 +6,19 @@ This is a living status document tracking the current progress of `Separ`. It is
 
 ## Current Milestone & Step
 
-- **Milestone:** **M6: On-Device YARA Polish, Physical ARM64 & Packaging (Core Complete; Pre-Release & External Blockers Open)** *(M4/M5 core complete; pre-release & external blockers stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M6 Step 3: Governance sign-off (ADR 0017, ADR 0020, yara-unscanned-entries, packaging) (2026-12-31)**
-- **Next Step:** **Pre-release & external items (`PAGE_SIZE = 16384` live runtime verification, Android 17 `espresso-core` test-dependency update, GitHub Actions billing check for `rules.yml` / `release-rule-bundle.yml`, real sample hashes & corpus tests for the 3 seed YARA rules)**
+- **Milestone:** **M3 Public-Readiness Docs & Pre-Release Polish (In Progress)** *(M4/M5/M6 core complete; pre-release & external blockers stay tracked under Open Decisions & TODOs)*
+- **Current Step:** **M3 Pre-Public Docs Cleanup (`README.md`, `CONTRIBUTING.md`, `AGENTS.md` Rule 6) (2026-12-31)**
+- **Next Step:** **M3 Public-Readiness Step 2: Full git-history privacy and binary audit before flipping repo visibility to Public** *(plus pre-release & external items: `PAGE_SIZE = 16384` live runtime verification, Android 17 `espresso-core` test-dependency update, GitHub Actions billing check for `rules.yml` / `release-rule-bundle.yml`, real sample hashes & corpus tests for the 3 seed YARA rules)*
 
 ---
 
 ## What Is Done
+
+### M3 Pre-Public Docs Cleanup (2026-12-31)
+- Docs-only public-readiness cleanup keeping `DESIGN.md`, `Context.md`, `docs/decision-log.md`, `spike/`, `:core`, `:cli`, `:app`, `native/`, Room v2 schema, `ScanReport` JSON schema, and all non-Rule-6 sections of `AGENTS.md` unedited:
+  1. **`README.md`:** Replaced the 7-line stub with a concise public README covering what Separ is and is not (offline-only, static triage only, no score/verdict), `:core` / `:cli` / `:app` capabilities, JDK 17 and optional Rust/`cargo-ndk`/NDK build instructions (including fail-closed `:app` behavior without local native build artifacts and `-Psepar.abiSplits=true`), repository layout, dual/font licensing (`Apache-2.0`, `DRL 1.1`, `SIL OFL 1.1`), and current pre-v0.1 limitations.
+  2. **`CONTRIBUTING.md`:** Retained all DRL 1.1 / Apache-2.0 and rule metadata requirements, replaced the outdated `## Not yet available` claim with the existing `.github/` templates, seed rules, `:core:lintYaraRules`, and `.github/workflows/rules.yml`, and listed only the genuinely open CI corpus/hash/billing items.
+  3. **`AGENTS.md` (Rule 6 only):** Updated Rule 6 to reflect that `:app` is active alongside `:core` and `:cli` while `:core` remains pure JVM with zero Android dependencies.
 
 ### M6 Step 3: Governance sign-off (ADR 0017, ADR 0020, yara-unscanned-entries, packaging) (2026-12-31)
 - **Decided by developer, 2026-12-31** (docs-only governance sign-off; zero Kotlin, Rust, Gradle, XML, YAML, YARA, GitHub Actions, Room v2 schema, `ScanReport` JSON schema, `DESIGN.md`, `AGENTS.md`, or `spike/` changes):
@@ -821,4 +827,4 @@ Before making the repository public or publishing to a public remote, complete e
 2. Run `.\native\separ-yara-jni\build-android.ps1` if native `.so` libraries, signed `app/src/main/assets/yara/` bundle assets, or `separ.ruleBundlePubKeyHex` in `local.properties` are not yet generated locally.
 3. Verify Cargo tests (`Push-Location native\separ-yara-jni ; cargo test -- --nocapture ; Pop-Location`), Gradle checks (`.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks`, `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks`), and `.\gradlew.bat :app:connectedDebugAndroidTest --rerun-tasks` against API 34 emulator (`Pixel_8(AVD) - 14`).
 4. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (including the 2026-12-31 governance sign-off addenda for ADR 0017 and ADR 0020).
-5. Next: pre-release & external items tracked under Open Decisions & TODOs — live `PAGE_SIZE = 16384` runtime verification, Android 17 `espresso-core` test-dependency update, GitHub Actions billing check for `rules.yml` / `release-rule-bundle.yml`, real sample hashes & corpus/FP tests for the 3 seed YARA rules, and the pre-public-release checklist above.
+5. Next: **M3 Public-Readiness Step 2 (full git-history privacy and binary audit before flipping repo visibility to Public)**, followed by pre-release & external items tracked under Open Decisions & TODOs — live `PAGE_SIZE = 16384` runtime verification, Android 17 `espresso-core` test-dependency update, GitHub Actions billing check for `rules.yml` / `release-rule-bundle.yml`, and real sample hashes & corpus/FP tests for the 3 seed YARA rules.

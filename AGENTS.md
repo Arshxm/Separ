@@ -28,7 +28,7 @@ Before starting or resuming any task, read these documents in the following exac
    - All test fixtures must be generated programmatically in test code or referenced by hash only.
 6. **Maintain architecture boundaries:**
    - `:core` is a pure Kotlin/JVM library and must NEVER have Android SDK/framework dependencies.
-   - Keep `:app` isolated until the Android app milestone (M4).
+   - `:app` is active alongside `:core` and `:cli`, and wraps `:core` without leaking Android dependencies back into `:core` or `:cli`.
 7. **No committed samples, keys, or credentials:**
    - Never commit APK, DEX, or .so samples, keys, keystores, or credentials.
    - All test fixtures must be generated programmatically in test code (the existing approach).
