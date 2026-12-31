@@ -92,6 +92,9 @@ import io.github.arshxm.separ.ui.theme.SeparExpressiveActionShape
 import io.github.arshxm.separ.ui.theme.SeparFindingCardShape
 import io.github.arshxm.separ.ui.theme.SeparGroupedContainerShape
 import io.github.arshxm.separ.ui.theme.SeparTheme
+import io.github.arshxm.separ.yara.AndroidYaraScanner
+import io.github.arshxm.separ.yara.YaraBundleStatus
+import io.github.arshxm.separ.yara.formatYaraBundleSummary
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -834,6 +837,15 @@ private fun SettingsScreen(
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
+    val context = LocalContext.current
+    var yaraBundleStatus by remember { mutableStateOf<YaraBundleStatus?>(null) }
+
+    LaunchedEffect(context) {
+        yaraBundleStatus = withContext(Dispatchers.IO) {
+            AndroidYaraScanner.fromAssets(context.assets).inspectBundleStatus()
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
@@ -957,6 +969,29 @@ private fun SettingsScreen(
                         painter = painterResource(R.drawable.ic_chevron_right_24),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Surface(
+                shape = SeparFindingCardShape,
+                color = SeparTheme.cardContainerColor(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Rule bundle",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = formatYaraBundleSummary(yaraBundleStatus),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

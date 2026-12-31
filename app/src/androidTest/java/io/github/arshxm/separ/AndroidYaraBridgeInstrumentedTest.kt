@@ -8,6 +8,7 @@ import io.github.arshxm.separ.core.yara.YaraRunResult
 import io.github.arshxm.separ.yara.AndroidYaraScanner
 import io.github.arshxm.separ.yara.NativeYaraBridge
 import io.github.arshxm.separ.yara.SignedYaraBundle
+import io.github.arshxm.separ.yara.YaraBundleStatus
 import java.io.ByteArrayInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -30,6 +31,13 @@ class AndroidYaraBridgeInstrumentedTest {
         )
 
         val scanner = AndroidYaraScanner.fromAssets(context.assets)
+        val bundleStatus = scanner.inspectBundleStatus()
+        assertTrue("Expected YaraBundleStatus.Verified, got $bundleStatus", bundleStatus is YaraBundleStatus.Verified)
+        val verified = bundleStatus as YaraBundleStatus.Verified
+        assertEquals(3, verified.ruleCount)
+        assertTrue("Expected non-blank bundleVersion", verified.bundleVersion.isNotBlank())
+        assertEquals("1.25.0", verified.engineVersion)
+
         val dexBytes = "dex\n035\u0000\u0000\u0000\u0000Ljava/lang/Runtime;\u0000exec\u0000"
             .toByteArray(Charsets.ISO_8859_1)
 

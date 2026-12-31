@@ -59,73 +59,49 @@ class AndroidYaraScanner(
     private val perEntryTimeoutSecs: Int = DEFAULT_PER_ENTRY_TIMEOUT_SECS
 ) : YaraScanner {
 
-    override fun scan(entries: Sequence<YaraEntrySource>): YaraRunResult {
-        if (!bridge.isAvailable()) {
-            return YaraRunResult.Unavailable(
-                bridge.unavailableReason() ?: "Native YARA engine is unavailable"
-            )
-        }
-
-        val publicKeyBytes = decodePublicKeyHex(publicKeyHex)
-            ?: return YaraRunResult.Unavailable("Rule bundle public key is not configured")
-
-        val bundle = try {
-            bundleProvider()
-        } catch (e: IOException) {
-            return YaraRunResult.Unavailable(
-                e.message ?: "Failed to read signed YARA rule bundle assets"
-            )
-        }
-
-        if (bundle == null ||
-            bundle.manifestBytes.isEmpty() ||
-            bundle.signatureBytes.isEmpty() ||
-            bundle.yarcBytes.isEmpty()
-        ) {
-            return YaraRunResult.Unavailable("Signed YARA rule bundle assets were not found")
-        }
-
-        val loadJson = try {
-            bridge.loadSignedRules(
-                manifestBytes = bundle.manifestBytes,
-                signatureBytes = bundle.signatureBytes,
-                yarcBytes = bundle.yarcBytes,
-                publicKeyBytes = publicKeyBytes
-            )
-        } catch (t: UnsatisfiedLinkError) {
-            return YaraRunResult.Unavailable(
-                t.message ?: "Native YARA library symbol missing"
-            )
-        }
-
-        val loadObj = try {
-            SeparJson.compact.parseToJsonElement(loadJson).jsonObject
-        } catch (e: Exception) {
-            return YaraRunResult.Failed(
-                message = "Invalid JSON response from native YARA loader",
-                detail = e.message
-            )
-        }
-
-        val ok = (loadObj["ok"] as? JsonPrimitive)?.booleanOrNull ?: false
-        if (!ok) {
-            val code = loadObj.stringOrNull("code")
-            return when (code) {
-                "incompatible_version" -> YaraRunResult.IncompatibleVersion(
-                    detectedVersion = loadObj.longOrNull("actual")?.toString() ?: "unknown",
-                    minimumVersion = loadObj.longOrNull("expected")?.toString() ?: "unknown"
-                )
-                else -> YaraRunResult.Failed(
-                    message = loadObj.stringOrNull("message")
-                        ?: "Failed to verify or load signed YARA rule bundle",
-                    detail = code
-                )
+    /**
+     * Verifies the signed bundle using the same fail-closed JNI path as [scan],
+     * immediately releasing the native handle before returning status.
+     */
+    fun inspectBundleStatus(): YaraBundleStatus {
+        return when (val loaded = loadVerifiedBundle()) {
+            is LoadedBundleResult.Ready -> {
+                try {
+                    YaraBundleStatus.Verified(
+                        bundleVersion = loaded.bundleVersion,
+                        ruleCount = loaded.ruleCount,
+                        engineVersion = YARA_X_ENGINE_VERSION
+                    )
+                } finally {
+                    bridge.freeRules(loaded.handle)
+                }
             }
+            is LoadedBundleResult.Unavailable -> YaraBundleStatus.Unavailable(loaded.reason)
+            is LoadedBundleResult.Failed -> YaraBundleStatus.VerificationFailed(
+                code = loaded.code,
+                message = loaded.message
+            )
         }
+    }
 
-        val handle = loadObj.longOrNull("handle")
-        if (handle == null || handle == 0L) {
-            return YaraRunResult.Failed("Native YARA loader returned an invalid handle")
+    override fun scan(entries: Sequence<YaraEntrySource>): YaraRunResult {
+        val loaded = loadVerifiedBundle()
+        val handle = when (loaded) {
+            is LoadedBundleResult.Unavailable -> return YaraRunResult.Unavailable(loaded.reason)
+            is LoadedBundleResult.Failed -> {
+                return if (loaded.code == "incompatible_version") {
+                    YaraRunResult.IncompatibleVersion(
+                        detectedVersion = loaded.actualVersion ?: "unknown",
+                        minimumVersion = loaded.expectedVersion ?: "unknown"
+                    )
+                } else {
+                    YaraRunResult.Failed(
+                        message = loaded.message,
+                        detail = loaded.code
+                    )
+                }
+            }
+            is LoadedBundleResult.Ready -> loaded.handle
         }
 
         val allMatches = mutableListOf<RawYaraMatch>()
@@ -194,10 +170,107 @@ class AndroidYaraScanner(
         }
     }
 
+    private fun loadVerifiedBundle(): LoadedBundleResult {
+        if (!bridge.isAvailable()) {
+            return LoadedBundleResult.Unavailable(
+                bridge.unavailableReason() ?: "Native YARA engine is unavailable"
+            )
+        }
+
+        val publicKeyBytes = decodePublicKeyHex(publicKeyHex)
+            ?: return LoadedBundleResult.Unavailable("Rule bundle public key is not configured")
+
+        val bundle = try {
+            bundleProvider()
+        } catch (e: IOException) {
+            return LoadedBundleResult.Unavailable(
+                e.message ?: "Failed to read signed YARA rule bundle assets"
+            )
+        }
+
+        if (bundle == null ||
+            bundle.manifestBytes.isEmpty() ||
+            bundle.signatureBytes.isEmpty() ||
+            bundle.yarcBytes.isEmpty()
+        ) {
+            return LoadedBundleResult.Unavailable("Signed YARA rule bundle assets were not found")
+        }
+
+        val loadJson = try {
+            bridge.loadSignedRules(
+                manifestBytes = bundle.manifestBytes,
+                signatureBytes = bundle.signatureBytes,
+                yarcBytes = bundle.yarcBytes,
+                publicKeyBytes = publicKeyBytes
+            )
+        } catch (t: UnsatisfiedLinkError) {
+            return LoadedBundleResult.Unavailable(
+                t.message ?: "Native YARA library symbol missing"
+            )
+        }
+
+        val loadObj = try {
+            SeparJson.compact.parseToJsonElement(loadJson).jsonObject
+        } catch (e: Exception) {
+            return LoadedBundleResult.Failed(
+                code = "invalid_json",
+                message = "Invalid JSON response from native YARA loader: ${e.message}"
+            )
+        }
+
+        val ok = (loadObj["ok"] as? JsonPrimitive)?.booleanOrNull ?: false
+        if (!ok) {
+            val code = loadObj.stringOrNull("code") ?: "unknown_error"
+            return LoadedBundleResult.Failed(
+                code = code,
+                message = loadObj.stringOrNull("message")
+                    ?: "Failed to verify or load signed YARA rule bundle",
+                expectedVersion = loadObj.longOrNull("expected")?.toString(),
+                actualVersion = loadObj.longOrNull("actual")?.toString()
+            )
+        }
+
+        val handle = loadObj.longOrNull("handle")
+        if (handle == null || handle == 0L) {
+            return LoadedBundleResult.Failed(
+                code = "invalid_handle",
+                message = "Native YARA loader returned an invalid handle"
+            )
+        }
+
+        val bundleVersion = loadObj.stringOrNull("bundleVersion")
+            ?.takeIf { it.isNotBlank() }
+            ?: "unknown"
+        val ruleCount = loadObj.longOrNull("ruleCount")?.toInt() ?: 0
+        return LoadedBundleResult.Ready(
+            handle = handle,
+            bundleVersion = bundleVersion,
+            ruleCount = ruleCount
+        )
+    }
+
+    private sealed interface LoadedBundleResult {
+        data class Ready(
+            val handle: Long,
+            val bundleVersion: String,
+            val ruleCount: Int
+        ) : LoadedBundleResult
+
+        data class Unavailable(val reason: String) : LoadedBundleResult
+
+        data class Failed(
+            val code: String,
+            val message: String,
+            val expectedVersion: String? = null,
+            val actualVersion: String? = null
+        ) : LoadedBundleResult
+    }
+
     companion object {
         const val BUNDLED_MANIFEST_ASSET_PATH = "yara/bundle-manifest.json"
         const val BUNDLED_SIGNATURE_ASSET_PATH = "yara/bundle-manifest.sig"
         const val BUNDLED_YARC_ASSET_PATH = "yara/bundled-rules.yarc"
+        const val YARA_X_ENGINE_VERSION = "1.25.0"
         const val DEFAULT_PER_ENTRY_TIMEOUT_SECS = 30
 
         fun decodePublicKeyHex(hex: String): ByteArray? {

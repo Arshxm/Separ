@@ -55,6 +55,9 @@ import io.github.arshxm.separ.ui.report.severitySpec
 import io.github.arshxm.separ.ui.theme.SeparEvidenceTextStyle
 import io.github.arshxm.separ.ui.theme.SeparFindingCardShape
 import io.github.arshxm.separ.ui.theme.SeparTheme
+import io.github.arshxm.separ.yara.AndroidYaraScanner
+import io.github.arshxm.separ.yara.YaraBundleStatus
+import io.github.arshxm.separ.yara.formatYaraBundleSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -69,6 +72,7 @@ fun RulesScreen(
     var reloadCounter by remember { mutableIntStateOf(0) }
 
     var allRules by remember { mutableStateOf<List<YamlRule>>(emptyList()) }
+    var yaraBundleStatus by remember { mutableStateOf<YaraBundleStatus?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var selectedRule by remember { mutableStateOf<YamlRule?>(null) }
@@ -77,10 +81,12 @@ fun RulesScreen(
         isLoading = true
         loadError = null
         try {
-            val loaded = withContext(Dispatchers.IO) {
-                AndroidInstalledAppProvider.loadBundledYamlRules(context.assets)
+            val (loaded, bundleStatus) = withContext(Dispatchers.IO) {
+                AndroidInstalledAppProvider.loadBundledYamlRules(context.assets) to
+                    AndroidYaraScanner.fromAssets(context.assets).inspectBundleStatus()
             }
             allRules = sortRulesForDisplay(loaded)
+            yaraBundleStatus = bundleStatus
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -175,9 +181,14 @@ fun RulesScreen(
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = "${allRules.size} bundled YAML rules active for manifest, permission, and signing checks. On-device YARA rules are scheduled for M5/M6.",
+                                        text = "${allRules.size} bundled YAML rules active for manifest, permission, and signing checks.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = formatYaraBundleSummary(yaraBundleStatus),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         text = "Detection rules licensed under DRL 1.1.",

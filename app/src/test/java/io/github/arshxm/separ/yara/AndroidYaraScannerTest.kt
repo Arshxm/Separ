@@ -239,6 +239,80 @@ class AndroidYaraScannerTest {
         assertEquals(listOf(99L), bridge.freedHandles)
     }
 
+    @Test
+    fun `inspectBundleStatus returns Verified and frees handle immediately`() {
+        val bridge = FakeYaraBridge(
+            loadJson = """{"ok":true,"handle":123,"bundleVersion":"2026.12.31-dev","ruleCount":3}"""
+        )
+        val scanner = AndroidYaraScanner(
+            bundleProvider = { dummyBundle },
+            publicKeyHex = validPubKeyHex,
+            bridge = bridge
+        )
+
+        val status = scanner.inspectBundleStatus()
+
+        assertTrue(status is YaraBundleStatus.Verified)
+        val verified = status as YaraBundleStatus.Verified
+        assertEquals("2026.12.31-dev", verified.bundleVersion)
+        assertEquals(3, verified.ruleCount)
+        assertEquals("1.25.0", verified.engineVersion)
+        assertEquals(listOf(123L), bridge.freedHandles)
+    }
+
+    @Test
+    fun `inspectBundleStatus maps signature_invalid and digest_mismatch to VerificationFailed without calling freeRules`() {
+        for (code in listOf("signature_invalid", "digest_mismatch")) {
+            val bridge = FakeYaraBridge(
+                loadJson = """{"ok":false,"code":"$code","message":"rejected: $code"}"""
+            )
+            val scanner = AndroidYaraScanner(
+                bundleProvider = { dummyBundle },
+                publicKeyHex = validPubKeyHex,
+                bridge = bridge
+            )
+
+            val status = scanner.inspectBundleStatus()
+
+            assertTrue("Expected VerificationFailed for $code", status is YaraBundleStatus.VerificationFailed)
+            val failed = status as YaraBundleStatus.VerificationFailed
+            assertEquals(code, failed.code)
+            assertEquals("rejected: $code", failed.message)
+            assertTrue(bridge.freedHandles.isEmpty())
+        }
+    }
+
+    @Test
+    fun `inspectBundleStatus maps missing key missing assets and missing native lib to Unavailable without calling JNI`() {
+        val bridgeBlankKey = FakeYaraBridge(available = true)
+        val statusBlankKey = AndroidYaraScanner(
+            bundleProvider = { dummyBundle },
+            publicKeyHex = "",
+            bridge = bridgeBlankKey
+        ).inspectBundleStatus()
+        assertTrue(statusBlankKey is YaraBundleStatus.Unavailable)
+        assertFalse(bridgeBlankKey.loadCalled)
+
+        val bridgeMissingAsset = FakeYaraBridge(available = true)
+        val statusMissingAsset = AndroidYaraScanner(
+            bundleProvider = { null },
+            publicKeyHex = validPubKeyHex,
+            bridge = bridgeMissingAsset
+        ).inspectBundleStatus()
+        assertTrue(statusMissingAsset is YaraBundleStatus.Unavailable)
+        assertFalse(bridgeMissingAsset.loadCalled)
+
+        val bridgeUnavailable = FakeYaraBridge(available = false, reason = "lib missing")
+        val statusUnavailable = AndroidYaraScanner(
+            bundleProvider = { dummyBundle },
+            publicKeyHex = validPubKeyHex,
+            bridge = bridgeUnavailable
+        ).inspectBundleStatus()
+        assertTrue(statusUnavailable is YaraBundleStatus.Unavailable)
+        assertEquals("lib missing", (statusUnavailable as YaraBundleStatus.Unavailable).reason)
+        assertFalse(bridgeUnavailable.loadCalled)
+    }
+
     private class FakeYaraBridge(
         private val available: Boolean = true,
         private val reason: String? = null,

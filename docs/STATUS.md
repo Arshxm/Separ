@@ -6,13 +6,27 @@ This is a living status document tracking the current progress of `Separ`. It is
 
 ## Current Milestone & Step
 
-- **Milestone:** **M5: Signed Rule Bundles & On-Device YARA-X Bridge (In Progress)** *(M4 core UI complete; M2's remaining external blockers—GitHub Actions billing and real sample hashes—stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M5 Step 3: Versioned Ed25519 signed rule bundles (2026-12-31)**
-- **Next Step:** **M5 wrap-up / M6 planning (release signing workflow, physical arm64 benchmark, ADR 0017 & ADR 0020 decisions)**
+- **Milestone:** **M6: On-Device YARA Polish, Physical ARM64 & Packaging (In Progress)** *(M4/M5 core complete; M2 external blockers—GitHub Actions billing and real sample hashes—stay tracked under Open Decisions & TODOs)*
+- **Current Step:** **M6 Step 1: Signed YARA bundle status UI & release bundle workflow (2026-12-31)**
+- **Next Step:** **M6 Step 2: Physical arm64 & 16 KB paging verification + ABI split packaging**
 
 ---
 
 ## What Is Done
+
+### M6 Step 1: Signed YARA bundle status UI & release bundle workflow (2026-12-31)
+- **Reviewer recommendation (not a decision):** surfaced verified YARA bundle status in `:app` UI and added a manual CI release-bundle signing workflow while keeping `DESIGN.md`, `AGENTS.md`, `spike/`, ADR 0017 (`Status: Proposed`), ADR 0020 (`Status: Proposed`), `:core`, `:cli`, Room v2 schema, `ScanReport` JSON schema, and Gradle dependencies unchanged:
+  - Added `YaraBundleStatus.kt` (`YaraBundleStatus` sealed interface: `Verified(bundleVersion, ruleCount, engineVersion)`, `Unavailable(reason)`, `VerificationFailed(code, message)`, plus `formatYaraBundleSummary`) and `AndroidYaraScanner.inspectBundleStatus()` reusing a shared fail-closed `loadVerifiedBundle()` helper and always freeing the native handle in `finally`.
+  - Updated `RulesScreen.kt` (showing live `YaraBundleStatus` summary while preserving `"9 bundled YAML rules"` for `SeparAppUiTest`) and `SettingsScreen` in `SeparApp.kt` (added dedicated `16.dp` `"Rule bundle"` card displaying `formatYaraBundleSummary`).
+  - Added `.github/workflows/release-rule-bundle.yml` (`workflow_dispatch` with `bundle_version` input; runs `./gradlew lintYaraRules checkForbiddenFiles`, `cargo test`, validates secret `SEPAR_RULE_BUNDLE_SIGNING_KEY_HEX` without echoing it, writes `$RUNNER_TEMP/signing.key` with `chmod 600` and removes it in `if: always()`, runs `compile_yarc` without `--create-key-if-missing`, and uploads `bundle-manifest.json`, `bundle-manifest.sig`, and `bundled-rules.yarc`).
+  - Added `3` JVM unit tests in `AndroidYaraScannerTest.kt` (now `10` tests) covering `inspectBundleStatus()` (`Verified` + immediate `freeRules`, `VerificationFailed` on `signature_invalid` / `digest_mismatch`, `Unavailable` on blank key / missing assets / missing native lib) and added `inspectBundleStatus()` assertions (`YaraBundleStatus.Verified`, `ruleCount == 3`, non-blank `bundleVersion`) to `AndroidYaraBridgeInstrumentedTest.kt`.
+- Verification (`Observed (agent-run, 2026-12-31)`):
+  - `.\gradlew.bat :app:assembleDebug :app:compileDebugAndroidTestKotlin --rerun-tasks`: passed.
+  - `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks`: passed (`lintYaraRules`: `3 file(s) checked, 0 violations.`; `checkForbiddenFiles`: `219 files checked, 12 in spike/`).
+  - `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks`: ran `1` test (`0` skipped, `0` failures, `0` errors).
+  - `.\gradlew.bat :app:connectedDebugAndroidTest --rerun-tasks` on API 34 emulator (`Pixel_8(AVD) - 14`): **9/9 connected Android tests passing across 3 suites (`AndroidYaraBridgeInstrumentedTest`: 2, `SeparAppUiTest`: 3, `SeparRuntimePersistenceTest`: 4; 0 skipped, 0 failures, 0 errors).**
+  - Physical `arm64-v8a` device (`SM-S721B`, Android 17): `AndroidYaraBridgeInstrumentedTest` (`2/2`) and `SeparRuntimePersistenceTest` (`4/4`) passed on real `arm64` hardware; `SeparAppUiTest` (`3/3`) failed before assertions with `java.lang.NoSuchMethodException: android.hardware.input.InputManager.getInstance []` inside pinned `androidx.test.espresso:espresso-core` on Android 17 (tracked as a future test-dependency update).
+- Automated test suite: **274 Gradle unit tests passing across 31 test suites (`:core`: 212 across 19 suites [`ResilientZipExtractorTest`: 10, `ArscLibBehaviorTest`: 5, `ManifestParserTest`: 9, `ManifestTextFormatterTest`: 5, `FindingTest`: 7, `ScanPipelineTest`: 25, `RuleEvaluatorTest`: 26, `RuleLintTest`: 2, `YamlRuleLoaderTest`: 10, `YaraRuleLinterTest`: 22, `ApkSigBehaviorTest`: 4, `SignatureInspectorTest`: 9, `EvidenceSanitizerTest`: 10, `FakeYaraScannerTest`: 2, `SyntheticYaraFindingsTest`: 14, `YaraFindingMapperTest`: 22, `YrMatchDecoderTest`: 4, `YrNdjsonParserTest`: 4, `YrProcessScannerTest`: 22], `:cli`: 16 in `SeparCliTest`, `:app`: 46 across 11 suites [`CoreLinkageTest`: 1, `SavedReportMapperTest`: 3, `ApkScanProgressModelTest`: 4, `InstalledPackageMapperTest`: 5, `ReportInspectorModelsTest`: 5, `ReportSummaryLogicTest`: 4, `RulesUiLogicTest`: 4, `InstalledAppUiLogicTest`: 3, `SeparNoticesTest`: 2, `SeparThemeTokensTest`: 5, `AndroidYaraScannerTest`: 10]) + 9 connected Android tests across 3 suites on API 34 emulator + 1 `:cli:yaraIntegrationTest` with 0 failures, 0 errors, and 0 skipped.**
 
 ### M5 Step 3: Versioned Ed25519 signed rule bundles (2026-12-31)
 - **Reviewer recommendation (not a decision):** replaced unsigned `.yarc` loading with fail-closed Ed25519 + SHA-256 verified signed rule bundles (`separ-rule-bundle-v1`) across `native/separ-yara-jni/` and `:app`, keeping `DESIGN.md`, `AGENTS.md`, `spike/`, ADR 0017 (`Status: Proposed`), ADR 0020 (`Status: Proposed`), `:core`, `:cli`, Room v2 schema, `ScanReport` JSON schema, and Gradle dependencies unchanged:
@@ -758,6 +772,7 @@ This is a living status document tracking the current progress of `Separ`. It is
 10. **`yara-unscanned-entries` Draft Wording (Implemented 2026-12-26; Step 2e Part B item 4 decided 2026-12-12):** `Source.HEURISTIC`, `INFO`/`MEDIUM`, no JSON schema change, sanitized names capped at `5`, error-code detection decided by developer; draft id (`"yara-unscanned-entries"`), title, explanation, empty location, and evidence format are reviewer recommendations pending developer wording approval.
 11. **Rule Author Attribution and Display (`ADR 0020`, `Status: Proposed`, Reviewer recommendation 2026-12-26):** Pending developer approval of `ADR 0020` (`Finding.author: String? = null`, YAML `author` schema requirement, CLI `Author:` metadata line, M4 Android Level 2 placement). Pre-M5 `.yarc` verification (`2026-12-31`), M5 Step 2 `AndroidYaraScanner` Rust-JNI metadata forwarding, and M5 Step 3 Ed25519 signed bundle verification implemented and verified on API 34 emulator (`AndroidYaraBridgeInstrumentedTest`: 2/2 passing).
 12. **M2 External Blockers (Deferred):** Observe first GitHub Actions run for `.github/workflows/rules.yml` (blocked by a GitHub billing issue); replace placeholder/omitted sample hashes in seed YARA rules and build true-positive/corpus tests once the Android app is ready.
+13. **Android 17 Espresso Test Dependency Update (Future):** `SeparAppUiTest` (`3/3`) hits `NoSuchMethodException: android.hardware.input.InputManager.getInstance []` in pinned `espresso-core` on Android 17 (`SM-S721B`), while passing `3/3` on API 34 (`Pixel_8(AVD) - 14`). Tracked for a dedicated Espresso test-dependency update without altering `libs.versions.toml` in M6 Step 1.
 
 ---
 
@@ -777,6 +792,6 @@ Before making the repository public or publishing to a public remote, complete e
 
 1. Ensure JDK 17, Rust/Cargo, `cargo-ndk`, and Android NDK (`ANDROID_NDK_HOME`) are active.
 2. Run `.\native\separ-yara-jni\build-android.ps1` if native `.so` libraries, signed `app/src/main/assets/yara/` bundle assets, or `separ.ruleBundlePubKeyHex` in `local.properties` are not yet generated locally.
-3. Verify Cargo tests (`Push-Location native\separ-yara-jni ; cargo test -- --nocapture ; Pop-Location`), Gradle checks (`.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks`, `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks`), and `.\gradlew.bat :app:connectedDebugAndroidTest --rerun-tasks` on an emulator/device (`AndroidYaraBridgeInstrumentedTest`).
+3. Verify Cargo tests (`Push-Location native\separ-yara-jni ; cargo test -- --nocapture ; Pop-Location`), Gradle checks (`.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks`, `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks`), and `.\gradlew.bat :app:connectedDebugAndroidTest --rerun-tasks` against API 34 emulator (`Pixel_8(AVD) - 14`).
 4. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (ADR 0017, ADR 0020, and the 2026-12-31 pre-M5 `.yarc` note).
-5. Next: **M5 wrap-up / M6 planning (release signing workflow, physical arm64 benchmark, ADR 0017 & ADR 0020 decisions)**; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.
+5. Next: **M6 Step 2: Physical arm64 & 16 KB paging verification + ABI split packaging**; M2 external blockers (GitHub Actions billing, real sample hashes), Android 17 Espresso test-dependency update, and ADR 0017 / ADR 0020 decisions remain tracked above.
