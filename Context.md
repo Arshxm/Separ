@@ -68,7 +68,7 @@ data class Finding(
     val evidence: String,      // matched strings / values
     val explanation: String,   // why it matters, plain language
     val references: List<String>,
-    val author: String? = null // proposed (ADR 0020): rule author for attribution; null for heuristics
+    val author: String? = null // ADR 0020: rule author for attribution; null for heuristics
 )
 ```
 
@@ -129,7 +129,7 @@ rule Android_Example_Loader
 ```yaml
 schema_version: 1
 id: perm-overlay-accessibility
-author: "Separ" # proposed (ADR 0020): required non-blank rule author
+author: "Separ" # ADR 0020: required non-blank rule author
 title: Can draw over other apps and read the screen
 severity: suspicious
 confidence: medium
@@ -186,7 +186,7 @@ Findings from research:
 - Public evidence of YARA on Android devices is thin: one open-source AV (HydraDragon), student projects, server-side platforms (Koodous). A Google Play Protect YARA hint appeared in an APK teardown but is unconfirmed. No major commercial Android AV was confirmed to ship YARA on-device.
 - Rules written for classic YARA mostly work in YARA-X but not all; test any imported rule sets early.
 
-**Decided** approach (engine is YARA-X through a Rust bridge; details pending ADR 0017):
+**Decided** approach (engine is YARA-X through a Rust bridge; ADR 0017):
 - Keep the `YaraScanner` interface. CLI: shell out to the `yr` binary (or the same Rust crate). Android: a thin Rust `cdylib` over YARA-X with a very small JNI surface (load compiled rules, scan buffer/file, free), built with `cargo-ndk`; consider UniFFI to generate Kotlin bindings.
 - Load precompiled rules (`.yarc`) from the signed bundle, never compile rule text on the phone. The CLI uses text rules; precompiled .yarc applies to the Android bridge only.
 - Do not fork the engine. Differentiate in layers above it: YAML manifest/signing/vulnerability rules, explanations on every finding, stage-2 rescanning after decryptor plugins, and the rule-quality CI pipeline.

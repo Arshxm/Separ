@@ -375,7 +375,7 @@ This document records the architectural and design decisions for `Separ`, their 
 ## ADR 0017: YARA Engine Choice and Rust Bridge Architecture
 
 - **Date:** 2026-11-02 (Updated 2026-11-03, Revised 2026-11-07, Revised 2026-11-13, Revised 2026-11-17, Revised 2026-11-20)
-- **Status:** Proposed
+- **Status:** Accepted (Decided by developer, 2026-12-31; see closing addendum)
 - **Decision Owner:** Developer (Engine choice, CLI path, metadata conventions, and roadmap constraints decided; implementation details and spike plan recorded here)
 
 ### 1. Context
@@ -1481,8 +1481,8 @@ The following items remain unverified engineering proposals or platform limits p
 *(Note: numbered ADR 0020 because ADR 0019 is already assigned to `Rule-Validation CI Approach`.)*
 
 - **Date:** 2026-12-26
-- **Status:** Proposed
-- **Governance:** Reviewer recommendation (not a decision) — awaits developer approval.
+- **Status:** Accepted (Decided by developer, 2026-12-31)
+- **Governance:** Decided by developer, 2026-12-31 (accepted following full end-to-end verification; see Acceptance Note below).
 - **Context:**
   - ADR 0018 adopted DRL 1.1 for Separ's own and community-contributed rules, which requires retaining the supplied rule `author` in match output as well as when sharing rules.
   - Contributed YARA rules already require `author` in `meta` (ADR 0018 Addendum 2026-12-13; enforced by `YaraRuleLinter`), whereas `YaraFindingMapper` did not yet propagate `meta.author` to `Finding`.
@@ -1505,6 +1505,15 @@ The following items remain unverified engineering proposals or platform limits p
   - Golden JSON report includes `"author"` on every `Finding` (`"author":"Separ"` on the 2 golden YAML findings).
   - External consumers using `ignoreUnknownKeys = true` stay compatible; ADR 0017 remains `Proposed` with sections 6.6 and 6.7 unchanged.
 
+### Acceptance Note (2026-12-31)
+- **Decided by developer, 2026-12-31:** ADR 0020 is **Accepted**, confirming full end-to-end verification across:
+  - `Finding.author: String? = null` (`:core` model and `SeparJson.compact` JSON output, keeping `author = null` for `Source.HEURISTIC` and synthetic YARA findings),
+  - Required non-blank `author` on all 9 bundled YAML rules under `rules/yaml/`,
+  - CLI `Author:` metadata output (`TextReportRenderer`) and `SeparCliTest`,
+  - Android Level 2 display (`FindingDetailSheet` "About this rule" and `RuleDetailSheet` / `RulesScreen`),
+  - `.yarc` metadata round-trip preservation in `yara-x 1.25.0` (M5 Step 1), and
+  - Live JNI metadata forwarding (`AndroidYaraScanner` / `native/separ-yara-jni/`) verified on both the API 34 emulator and a physical `arm64-v8a` device.
+
 ---
 
 ## Implementation notes (pre-M5): yara-x 1.25.0 .yarc header version and metadata preservation (2026-12-31)
@@ -1514,3 +1523,15 @@ The following items remain unverified engineering proposals or platform limits p
   - Round-tripping a synthetic rule (`Separ_Metadata_Probe`, `$s = "SEPAR_META_PROBE"`) through `Rules::serialize()` -> `Rules::deserialize()` and scanning a matching buffer confirms `matching_rules()` preserves `author` (`MetaValue::String`) and all Separ metadata keys (`severity`, `confidence`, `title`, `explanation`, `reference`, `references`, `date`, `description`) intact.
   - Round-tripping the 3 real rules under `rules/yara/dex/` (`Android_Loads_Code_At_Runtime`, `Android_Loads_Dex_From_Memory`, `Android_Runs_Shell_Commands`) through `Rules::serialize()` -> `Rules::deserialize()` and inspecting `rules.iter()` plus scanning a synthetic DEX-magic buffer (`dex\n035\0...Ljava/lang/Runtime;\0exec\0`) confirms `author = "Arshxm"` (`MetaValue::String`) and all 8 `YaraRuleLinter.REQUIRED_META_KEYS` survive `.yarc` serialization intact.
 - **Scope note:** This verifies Rust `yara-x 1.25.0` `Rules::serialize` / `Rules::deserialize` metadata and `.yarc` header format `14`; forwarding `Rule::metadata()` across JNI into `:core`'s `RawYaraMatch.meta` belongs to M5 Step 2 (`AndroidYaraScanner`).
+
+---
+
+## ADR 0017: Addendum (2026-12-31 — Governance Sign-Off, Decided by developer, 2026-12-31)
+
+1. **ADR 0017 Accepted (`Decided by developer, 2026-12-31`):**
+   - Production Rust-JNI bridge under `native/separ-yara-jni/` is accepted with `yara-x = "=1.25.0"`, Variant B features (`dex-module` + `elf-module`), Ed25519 + SHA-256 signed rule bundles (`separ-rule-bundle-v1`), 16 KB ELF `LOAD` segment alignment (`Align 0x4000`) plus `zipalign -c -P 16 -v 4` verification, and panic containment (`std::panic::catch_unwind`) verified on both the API 34 emulator and a physical `arm64-v8a` device.
+   - Historical sections 6.6 and 6.7 (and earlier dated implementation notes) remain unedited. Live `PAGE_SIZE = 16384` kernel runtime verification remains an explicit pre-release check until a 16 KB emulator image or physical 16 KB device is available.
+2. **`yara-unscanned-entries` wording approved as-is (`Decided by developer, 2026-12-31`):**
+   - Resolves ADR 0017 Step 2e Part B item 4 draft marker with zero code changes: `id = "yara-unscanned-entries"`, title `"Some files were not checked by YARA rules"`, explanation `"YARA rules could not check some files in this app, so results for those files are missing. This is a reason to look, not a conclusion."`, `location = ""`, and evidence format `"1 unscanned file: ..."` / `"<N> unscanned files: ..., and <N-5> more"` (capped at 5 sanitized filenames).
+3. **Android packaging decision (`Decided by developer, 2026-12-31`):**
+   - Resolves ADR 0017 Step 2e Part B item 2: `packaging { jniLibs { useLegacyPackaging = false } }` (uncompressed 16 KB-aligned `.so`) plus opt-in per-ABI splits (`-Psepar.abiSplits=true`) for releases, keeping universal APK as the default for local and instrumented builds.

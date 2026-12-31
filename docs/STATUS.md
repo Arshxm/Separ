@@ -6,13 +6,20 @@ This is a living status document tracking the current progress of `Separ`. It is
 
 ## Current Milestone & Step
 
-- **Milestone:** **M6: On-Device YARA Polish, Physical ARM64 & Packaging (In Progress)** *(M4/M5 core complete; M2 external blockers—GitHub Actions billing and real sample hashes—stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M6 Step 2: Per-ABI APK splits & 16 KB alignment verification (2026-12-31)**
-- **Next Step:** **M6 Step 3: Governance sign-off (ADR 0017, ADR 0020, yara-unscanned-entries) & M2 external blockers**
+- **Milestone:** **M6: On-Device YARA Polish, Physical ARM64 & Packaging (Core Complete; Pre-Release & External Blockers Open)** *(M4/M5 core complete; pre-release & external blockers stay tracked under Open Decisions & TODOs)*
+- **Current Step:** **M6 Step 3: Governance sign-off (ADR 0017, ADR 0020, yara-unscanned-entries, packaging) (2026-12-31)**
+- **Next Step:** **Pre-release & external items (`PAGE_SIZE = 16384` live runtime verification, Android 17 `espresso-core` test-dependency update, GitHub Actions billing check for `rules.yml` / `release-rule-bundle.yml`, real sample hashes & corpus tests for the 3 seed YARA rules)**
 
 ---
 
 ## What Is Done
+
+### M6 Step 3: Governance sign-off (ADR 0017, ADR 0020, yara-unscanned-entries, packaging) (2026-12-31)
+- **Decided by developer, 2026-12-31** (docs-only governance sign-off; zero Kotlin, Rust, Gradle, XML, YAML, YARA, GitHub Actions, Room v2 schema, `ScanReport` JSON schema, `DESIGN.md`, `AGENTS.md`, or `spike/` changes):
+  1. **ADR 0017 accepted:** Updated `Status: Proposed` -> `Status: Accepted` (`Decided by developer, 2026-12-31`) and appended a closing addendum recording production `native/separ-yara-jni/` (`yara-x = "=1.25.0"`, Variant B `dex-module` + `elf-module`, `separ-rule-bundle-v1` Ed25519 + SHA-256 verification, 16 KB ELF `LOAD` alignment + `zipalign -c -P 16 -v 4`, and panic containment on API 34 emulator + physical `arm64-v8a` device), keeping historical sections 6.6 and 6.7 unedited and keeping live `PAGE_SIZE = 16384` runtime verification as an explicit pre-release check.
+  2. **ADR 0020 accepted:** Updated `Status: Proposed` -> `Status: Accepted` (`Decided by developer, 2026-12-31`) with an acceptance note confirming end-to-end verification across `Finding.author: String? = null`, required `author` on all 9 YAML rules, CLI `Author:` metadata output, Android Level 2 display, `.yarc` metadata round-trip, and JNI forwarding on API 34 emulator + physical `arm64-v8a` device.
+  3. **`yara-unscanned-entries` wording approved as-is:** Resolved ADR 0017 Step 2e Part B item 4 draft marker (`id = "yara-unscanned-entries"`, title `"Some files were not checked by YARA rules"`, explanation, `location = ""`, and capped sanitized evidence format; zero code changes).
+  4. **Android packaging decision recorded:** Resolved ADR 0017 Step 2e Part B item 2 (`packaging { jniLibs { useLegacyPackaging = false } }` plus opt-in per-ABI splits via `-Psepar.abiSplits=true` for releases, universal APK default for local and instrumented builds).
 
 ### M6 Step 2: Per-ABI APK splits & 16 KB alignment verification (2026-12-31)
 - **Reviewer recommendation (not a decision):** added opt-in per-ABI APK splits and explicit 16 KB uncompressed native library packaging in `app/build.gradle.kts`, keeping `DESIGN.md`, `AGENTS.md`, `spike/`, ADR 0017 (`Status: Proposed`), ADR 0020 (`Status: Proposed`), `:core`, `:cli`, Room v2 schema, `ScanReport` JSON schema, and Gradle dependencies unchanged:
@@ -776,22 +783,23 @@ This is a living status document tracking the current progress of `Separ`. It is
 
 ## Open Decisions & TODOs
 
-1. **Rule License:** Decided (2026-12-12, ADR 0018): DRL 1.1 for Separ's own and community-contributed rules; code stays Apache-2.0 (ADR 0003); attribution display remains Proposed.
+1. **Rule License:** Decided (2026-12-12, ADR 0018): DRL 1.1 for Separ's own and community-contributed rules; code stays Apache-2.0 (ADR 0003); attribution display Decided (2026-12-31, ADR 0020 Accepted).
 2. **Rule References Audit (TODOs):**
    - [ ] `perm-install-query`: Needs verified reference mapping for package visibility enumeration (currently empty `references: []`).
    - [ ] `sign-debug-cert`: Needs verified reference mapping for debug signing key exposure (currently empty `references: []`).
    - [ ] `vuln-low-target-sdk`: Needs verified reference mapping for legacy targetSdk platform risks (currently empty `references: []`).
 3. **Known-Good-Certificate Comparison Rule:** Deferred to a later milestone (requires external certificate trust store / hash data file).
 4. **Default Compression Ratio:** 100:1 non-fatal tag, recalibrate in M2.
-5. **YARA Engine:** Decided: YARA-X reached through a Rust bridge; Android bridge built at M4/M6; implementation details and spike plan pending ADR 0017 approval. Six ADR 0017 recommendations decided by developer (2026-11-24): sentinel rule, timeout evidence wording, exit-1 precedence, text rules for CLI, batch invocation per APK with private temp dir/cleanup, -s=N preview capping in :core. Step 2c-1/2c-2 items (decode-once in parser, JVM waitFor grace period heuristic, Timeout vs Failed semantics without `-a`, R1–R4, `-m` command fix, and CLI stdout sanitization) decided by developer (2026-11-28).
+5. **YARA Engine (`ADR 0017`, `Status: Accepted`, Decided 2026-12-31):** Decided: YARA-X (`=1.25.0`, Variant B `dex-module` + `elf-module`) reached through the production Rust-JNI bridge (`native/separ-yara-jni/`) with Ed25519 + SHA-256 signed rule bundles (`separ-rule-bundle-v1`), 16 KB ELF `LOAD` alignment, and panic containment verified on API 34 emulator and physical `arm64-v8a` device (`ADR 0017 Addendum (2026-12-31)`). Prior Step 2b/2c CLI decisions (2026-11-24, 2026-11-28) remain in force. **Pre-release check still open:** live `PAGE_SIZE = 16384` kernel runtime verification on a 16 KB emulator image or physical device.
 6. **Activity Log (M7):** Baseline methodology and sampling intervals.
 7. **SignerConfig Builder Deprecations (TODO):** Address `ApkSigner.SignerConfig.Builder` deprecation warnings in `ApkSigBehaviorTest` and `SignatureInspectorTest`.
 8. **App Module Package (Completed 2026-12-26):** `app/` migrated from `com.not.separ` to `io.github.arshxm.separ`, template `ExampleUnitTest.kt` removed (reviewer recommendation), and `ExampleInstrumentedTest.kt` migrated; `:app` remains excluded in `settings.gradle.kts` until M4 (`AGENTS.md` / `ADR 0001`).
 9. **YARA Title/Location Sanitization in `:core` (Implemented 2026-12-26; decided 2026-12-12):** `YaraFindingMapper` now sanitizes `title` (including `ruleId` fallback), `location`, `explanation`, and split `references` with `EvidenceSanitizer` while `:cli` stdout sanitization stays. `SyntheticYaraFindings` (`buildTimeoutFinding` / `buildUnavailableFinding`) sanitization was added as a reviewer recommendation on 2026-12-26 (`Implementation notes (ADR 0017): unscannedEntries finding and SyntheticYaraFindings sanitization (2026-12-26)`).
-10. **`yara-unscanned-entries` Draft Wording (Implemented 2026-12-26; Step 2e Part B item 4 decided 2026-12-12):** `Source.HEURISTIC`, `INFO`/`MEDIUM`, no JSON schema change, sanitized names capped at `5`, error-code detection decided by developer; draft id (`"yara-unscanned-entries"`), title, explanation, empty location, and evidence format are reviewer recommendations pending developer wording approval.
-11. **Rule Author Attribution and Display (`ADR 0020`, `Status: Proposed`, Reviewer recommendation 2026-12-26):** Pending developer approval of `ADR 0020` (`Finding.author: String? = null`, YAML `author` schema requirement, CLI `Author:` metadata line, M4 Android Level 2 placement). Pre-M5 `.yarc` verification (`2026-12-31`), M5 Step 2 `AndroidYaraScanner` Rust-JNI metadata forwarding, and M5 Step 3 Ed25519 signed bundle verification implemented and verified on API 34 emulator (`AndroidYaraBridgeInstrumentedTest`: 2/2 passing).
-12. **M2 External Blockers (Deferred):** Observe first GitHub Actions run for `.github/workflows/rules.yml` (blocked by a GitHub billing issue); replace placeholder/omitted sample hashes in seed YARA rules and build true-positive/corpus tests once the Android app is ready.
-13. **Android 17 Espresso Test Dependency Update (Future):** `SeparAppUiTest` (`3/3`) hits `NoSuchMethodException: android.hardware.input.InputManager.getInstance []` in pinned `espresso-core` on Android 17 (`SM-S721B`), while passing `3/3` on API 34 (`Pixel_8(AVD) - 14`). Tracked for a dedicated Espresso test-dependency update without altering `libs.versions.toml` in M6 Step 1.
+10. **`yara-unscanned-entries` Wording (Decided 2026-12-31; Implemented 2026-12-26):** Decided by developer, 2026-12-31 (`ADR 0017 Addendum (2026-12-31)`): draft wording (`id = "yara-unscanned-entries"`, title `"Some files were not checked by YARA rules"`, explanation, `location = ""`, and capped sanitized evidence format) approved as-is with zero code changes.
+11. **Rule Author Attribution and Display (`ADR 0020`, `Status: Accepted`, Decided 2026-12-31):** Decided by developer, 2026-12-31: `ADR 0020` accepted after end-to-end verification across `Finding.author: String? = null`, YAML `author` schema requirement across all 9 rules, CLI `Author:` metadata output, Android Level 2 display, `.yarc` metadata round-trip (M5 Step 1), and JNI forwarding on API 34 emulator + physical `arm64-v8a` device.
+12. **Android Packaging Strategy (Decided 2026-12-31):** Decided by developer, 2026-12-31 (`ADR 0017 Addendum (2026-12-31)`): `packaging { jniLibs { useLegacyPackaging = false } }` (uncompressed 16 KB-aligned `.so`) plus opt-in per-ABI splits (`-Psepar.abiSplits=true`) for releases, keeping universal APK as the default for local and instrumented builds.
+13. **M2 External Blockers (Open / Deferred):** Check GitHub Actions billing and observe runs for `.github/workflows/rules.yml` and `.github/workflows/release-rule-bundle.yml`; add real sample hashes and corpus/FP tests for the 3 seed YARA rules.
+14. **Android 17 Espresso Test Dependency Update (Open / Future):** `SeparAppUiTest` (`3/3`) hits `NoSuchMethodException: android.hardware.input.InputManager.getInstance []` in pinned `espresso-core` on Android 17 (`SM-S721B`), while passing `3/3` on API 34 (`Pixel_8(AVD) - 14`). Tracked for a dedicated Espresso test-dependency update.
 
 ---
 
@@ -812,5 +820,5 @@ Before making the repository public or publishing to a public remote, complete e
 1. Ensure JDK 17, Rust/Cargo, `cargo-ndk`, and Android NDK (`ANDROID_NDK_HOME`) are active.
 2. Run `.\native\separ-yara-jni\build-android.ps1` if native `.so` libraries, signed `app/src/main/assets/yara/` bundle assets, or `separ.ruleBundlePubKeyHex` in `local.properties` are not yet generated locally.
 3. Verify Cargo tests (`Push-Location native\separ-yara-jni ; cargo test -- --nocapture ; Pop-Location`), Gradle checks (`.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks`, `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks`), and `.\gradlew.bat :app:connectedDebugAndroidTest --rerun-tasks` against API 34 emulator (`Pixel_8(AVD) - 14`).
-4. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (ADR 0017, ADR 0020, and the 2026-12-31 pre-M5 `.yarc` note).
-5. Next: **M6 Step 3: Governance sign-off (ADR 0017, ADR 0020, yara-unscanned-entries) & M2 external blockers**; 16 KB runtime verification (`PAGE_SIZE = 16384`), M2 external blockers (GitHub Actions billing, real sample hashes), Android 17 Espresso test-dependency update, and ADR 0017 / ADR 0020 decisions remain tracked above.
+4. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (including the 2026-12-31 governance sign-off addenda for ADR 0017 and ADR 0020).
+5. Next: pre-release & external items tracked under Open Decisions & TODOs — live `PAGE_SIZE = 16384` runtime verification, Android 17 `espresso-core` test-dependency update, GitHub Actions billing check for `rules.yml` / `release-rule-bundle.yml`, real sample hashes & corpus/FP tests for the 3 seed YARA rules, and the pre-public-release checklist above.
