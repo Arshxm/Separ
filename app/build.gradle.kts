@@ -1,4 +1,6 @@
 import java.io.File
+import java.io.StringReader
+import java.util.Properties
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.tasks.InputDirectory
@@ -44,6 +46,22 @@ android {
         version = release(37)
     }
 
+    val localPropsText = providers.fileContents(
+        rootProject.layout.projectDirectory.file("local.properties")
+    ).asText.orNull
+    val rawPubKeyHex = if (!localPropsText.isNullOrBlank()) {
+        val props = Properties()
+        props.load(StringReader(localPropsText))
+        props.getProperty("separ.ruleBundlePubKeyHex", "").trim()
+    } else {
+        ""
+    }
+    val ruleBundlePubKeyHex = if (rawPubKeyHex.matches(Regex("^[0-9a-fA-F]{64}$"))) {
+        rawPubKeyHex.lowercase()
+    } else {
+        ""
+    }
+
     defaultConfig {
         applicationId = "io.github.arshxm.separ"
         minSdk = 31
@@ -52,6 +70,7 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "RULE_BUNDLE_PUBKEY_HEX", "\"$ruleBundlePubKeyHex\"")
     }
 
     buildTypes {
@@ -67,6 +86,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

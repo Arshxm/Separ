@@ -7,6 +7,7 @@ import io.github.arshxm.separ.core.yara.YaraFindingMapper
 import io.github.arshxm.separ.core.yara.YaraRunResult
 import io.github.arshxm.separ.yara.AndroidYaraScanner
 import io.github.arshxm.separ.yara.NativeYaraBridge
+import io.github.arshxm.separ.yara.SignedYaraBundle
 import java.io.ByteArrayInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -17,11 +18,15 @@ import org.junit.runner.RunWith
 class AndroidYaraBridgeInstrumentedTest {
 
     @Test
-    fun nativeBridge_loadsBundledYarc_scansSyntheticDex_andCatchesDeliberatePanic() {
+    fun nativeBridge_verifiesSignedBundle_scansSyntheticDex_andCatchesDeliberatePanic() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assertTrue(
             "NativeYaraBridge should load libsepar_yara_jni.so: ${NativeYaraBridge.unavailableReason()}",
             NativeYaraBridge.isAvailable()
+        )
+        assertTrue(
+            "BuildConfig.RULE_BUNDLE_PUBKEY_HEX must be configured for connected test",
+            BuildConfig.RULE_BUNDLE_PUBKEY_HEX.length == 64
         )
 
         val scanner = AndroidYaraScanner.fromAssets(context.assets)
@@ -48,5 +53,31 @@ class AndroidYaraBridgeInstrumentedTest {
             sequenceOf(YaraEntrySource("classes.dex") { ByteArrayInputStream(dexBytes) })
         )
         assertTrue(postPanicResult is YaraRunResult.Completed)
+    }
+
+    @Test
+    fun nativeBridge_rejectsTamperedYarcAndTamperedSignature() {
+        val assets = InstrumentationRegistry.getInstrumentation().targetContext.assets
+        val manifest = assets.open(AndroidYaraScanner.BUNDLED_MANIFEST_ASSET_PATH).use { it.readBytes() }
+        val sig = assets.open(AndroidYaraScanner.BUNDLED_SIGNATURE_ASSET_PATH).use { it.readBytes() }
+        val yarc = assets.open(AndroidYaraScanner.BUNDLED_YARC_ASSET_PATH).use { it.readBytes() }
+
+        val tamperedYarc = yarc.copyOf().apply { this[16] = (this[16].toInt() xor 0x55).toByte() }
+        val yarcTamperScanner = AndroidYaraScanner(
+            bundleProvider = { SignedYaraBundle(manifest, sig, tamperedYarc) },
+            publicKeyHex = BuildConfig.RULE_BUNDLE_PUBKEY_HEX
+        )
+        val yarcTamperResult = yarcTamperScanner.scan(emptySequence())
+        assertTrue("Expected Failed for tampered yarc, got $yarcTamperResult", yarcTamperResult is YaraRunResult.Failed)
+        assertEquals("digest_mismatch", (yarcTamperResult as YaraRunResult.Failed).detail)
+
+        val tamperedSig = sig.copyOf().apply { this[10] = (this[10].toInt() xor 0xFF).toByte() }
+        val sigTamperScanner = AndroidYaraScanner(
+            bundleProvider = { SignedYaraBundle(manifest, tamperedSig, yarc) },
+            publicKeyHex = BuildConfig.RULE_BUNDLE_PUBKEY_HEX
+        )
+        val sigTamperResult = sigTamperScanner.scan(emptySequence())
+        assertTrue("Expected Failed for tampered sig, got $sigTamperResult", sigTamperResult is YaraRunResult.Failed)
+        assertEquals("signature_invalid", (sigTamperResult as YaraRunResult.Failed).detail)
     }
 }

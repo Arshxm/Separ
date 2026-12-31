@@ -1,13 +1,19 @@
 package io.github.arshxm.separ.yara
 
 /**
- * Narrow native bridge abstraction for compiled YARA-X rules (`.yarc`) so JVM unit tests
+ * Narrow native bridge abstraction for signed compiled YARA-X rule bundles so JVM unit tests
  * can exercise [AndroidYaraScanner] with a fake bridge without loading `.so` binaries.
  */
 interface YaraBridge {
     fun isAvailable(): Boolean
     fun unavailableReason(): String?
-    fun loadRules(yarcBytes: ByteArray): String
+    fun loadSignedRules(
+        manifestBytes: ByteArray,
+        signatureBytes: ByteArray,
+        yarcBytes: ByteArray,
+        publicKeyBytes: ByteArray
+    ): String
+
     fun scanBytes(handle: Long, data: ByteArray, timeoutSecs: Int): String
     fun freeRules(handle: Long)
     fun deliberatePanic(): Int
@@ -33,7 +39,12 @@ object NativeYaraBridge : YaraBridge {
 
     override fun unavailableReason(): String? = loadError
 
-    override fun loadRules(yarcBytes: ByteArray): String = nativeLoadRules(yarcBytes)
+    override fun loadSignedRules(
+        manifestBytes: ByteArray,
+        signatureBytes: ByteArray,
+        yarcBytes: ByteArray,
+        publicKeyBytes: ByteArray
+    ): String = nativeLoadSignedRules(manifestBytes, signatureBytes, yarcBytes, publicKeyBytes)
 
     override fun scanBytes(handle: Long, data: ByteArray, timeoutSecs: Int): String =
         nativeScanBytes(handle, data, timeoutSecs)
@@ -45,7 +56,12 @@ object NativeYaraBridge : YaraBridge {
     override fun deliberatePanic(): Int = nativeDeliberatePanic()
 
     @JvmStatic
-    private external fun nativeLoadRules(yarcBytes: ByteArray): String
+    private external fun nativeLoadSignedRules(
+        manifestBytes: ByteArray,
+        signatureBytes: ByteArray,
+        yarcBytes: ByteArray,
+        publicKeyBytes: ByteArray
+    ): String
 
     @JvmStatic
     private external fun nativeScanBytes(handle: Long, data: ByteArray, timeoutSecs: Int): String

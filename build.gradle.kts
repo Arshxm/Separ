@@ -23,7 +23,7 @@ tasks.register("checkForbiddenFiles") {
             return@doLast
         }
         val forbiddenExtensions = setOf(
-            "apk", "aab", "dex", "so", "dll", "yarc", "odex", "vdex", "oat", "art",
+            "apk", "aab", "dex", "so", "dll", "yarc", "sig", "odex", "vdex", "oat", "art",
             "jks", "keystore", "p12", "pem", "key", "der"
         )
         val spikeForbiddenExtensions = setOf("apk", "dex", "so", "dll")
@@ -38,6 +38,7 @@ tasks.register("checkForbiddenFiles") {
             if (normalized.startsWith("build/") || normalized.contains("/build/") ||
                 normalized.startsWith("spike/target/") || normalized == "spike/target" ||
                 normalized.startsWith("native/separ-yara-jni/target/") || normalized == "native/separ-yara-jni/target" ||
+                normalized.startsWith("app/src/main/assets/yara/") || normalized == "app/src/main/assets/yara" ||
                 normalized.startsWith(".gradle/") || normalized.contains("/.gradle/") ||
                 normalized.startsWith(".kotlin/") || normalized.contains("/.kotlin/") ||
                 normalized.startsWith(".idea/") || normalized.contains("/.idea/")) {

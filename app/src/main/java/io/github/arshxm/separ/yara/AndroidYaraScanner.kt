@@ -1,6 +1,7 @@
 package io.github.arshxm.separ.yara
 
 import android.content.res.AssetManager
+import io.github.arshxm.separ.BuildConfig
 import io.github.arshxm.separ.core.model.SeparJson
 import io.github.arshxm.separ.core.yara.RawPatternMatch
 import io.github.arshxm.separ.core.yara.RawYaraMatch
@@ -19,16 +20,41 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
 
 /**
- * On-device [YaraScanner] backed by precompiled `.yarc` rules and [YaraBridge].
- * Loads rules for each scan and always frees the native handle in `finally`.
+ * Signed YARA-X rule bundle artifacts loaded from assets or test fixtures.
+ */
+data class SignedYaraBundle(
+    val manifestBytes: ByteArray,
+    val signatureBytes: ByteArray,
+    val yarcBytes: ByteArray
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is SignedYaraBundle) return false
+        return manifestBytes.contentEquals(other.manifestBytes) &&
+            signatureBytes.contentEquals(other.signatureBytes) &&
+            yarcBytes.contentEquals(other.yarcBytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = manifestBytes.contentHashCode()
+        result = 31 * result + signatureBytes.contentHashCode()
+        result = 31 * result + yarcBytes.contentHashCode()
+        return result
+    }
+}
+
+/**
+ * On-device [YaraScanner] backed by Ed25519-signed `.yarc` bundles and [YaraBridge].
+ * Fails closed when the public key or signed bundle assets are missing/invalid,
+ * and always frees the native handle in `finally`.
  */
 class AndroidYaraScanner(
-    private val yarcBytesProvider: () -> ByteArray?,
+    private val bundleProvider: () -> SignedYaraBundle?,
+    private val publicKeyHex: String,
     private val bridge: YaraBridge = NativeYaraBridge,
     private val perEntryTimeoutSecs: Int = DEFAULT_PER_ENTRY_TIMEOUT_SECS
 ) : YaraScanner {
@@ -40,20 +66,32 @@ class AndroidYaraScanner(
             )
         }
 
-        val yarcBytes = try {
-            yarcBytesProvider()
+        val publicKeyBytes = decodePublicKeyHex(publicKeyHex)
+            ?: return YaraRunResult.Unavailable("Rule bundle public key is not configured")
+
+        val bundle = try {
+            bundleProvider()
         } catch (e: IOException) {
             return YaraRunResult.Unavailable(
-                e.message ?: "Failed to read compiled YARA rules asset"
+                e.message ?: "Failed to read signed YARA rule bundle assets"
             )
         }
 
-        if (yarcBytes == null || yarcBytes.isEmpty()) {
-            return YaraRunResult.Unavailable("Compiled YARA rules asset was not found")
+        if (bundle == null ||
+            bundle.manifestBytes.isEmpty() ||
+            bundle.signatureBytes.isEmpty() ||
+            bundle.yarcBytes.isEmpty()
+        ) {
+            return YaraRunResult.Unavailable("Signed YARA rule bundle assets were not found")
         }
 
         val loadJson = try {
-            bridge.loadRules(yarcBytes)
+            bridge.loadSignedRules(
+                manifestBytes = bundle.manifestBytes,
+                signatureBytes = bundle.signatureBytes,
+                yarcBytes = bundle.yarcBytes,
+                publicKeyBytes = publicKeyBytes
+            )
         } catch (t: UnsatisfiedLinkError) {
             return YaraRunResult.Unavailable(
                 t.message ?: "Native YARA library symbol missing"
@@ -79,7 +117,7 @@ class AndroidYaraScanner(
                 )
                 else -> YaraRunResult.Failed(
                     message = loadObj.stringOrNull("message")
-                        ?: "Failed to deserialize compiled YARA rules",
+                        ?: "Failed to verify or load signed YARA rule bundle",
                     detail = code
                 )
             }
@@ -157,22 +195,51 @@ class AndroidYaraScanner(
     }
 
     companion object {
+        const val BUNDLED_MANIFEST_ASSET_PATH = "yara/bundle-manifest.json"
+        const val BUNDLED_SIGNATURE_ASSET_PATH = "yara/bundle-manifest.sig"
         const val BUNDLED_YARC_ASSET_PATH = "yara/bundled-rules.yarc"
         const val DEFAULT_PER_ENTRY_TIMEOUT_SECS = 30
 
+        fun decodePublicKeyHex(hex: String): ByteArray? {
+            if (hex.length != 64) return null
+            val out = ByteArray(32)
+            for (i in 0 until 32) {
+                val hi = hexDigit(hex[i * 2])
+                val lo = hexDigit(hex[i * 2 + 1])
+                if (hi < 0 || lo < 0) return null
+                out[i] = ((hi shl 4) or lo).toByte()
+            }
+            return out
+        }
+
+        private fun hexDigit(c: Char): Int = when (c) {
+            in '0'..'9' -> c - '0'
+            in 'a'..'f' -> c - 'a' + 10
+            in 'A'..'F' -> c - 'A' + 10
+            else -> -1
+        }
+
         fun fromAssets(
             assetManager: AssetManager,
-            assetPath: String = BUNDLED_YARC_ASSET_PATH,
+            publicKeyHex: String = BuildConfig.RULE_BUNDLE_PUBKEY_HEX,
             bridge: YaraBridge = NativeYaraBridge,
             perEntryTimeoutSecs: Int = DEFAULT_PER_ENTRY_TIMEOUT_SECS
         ): AndroidYaraScanner = AndroidYaraScanner(
-            yarcBytesProvider = {
+            bundleProvider = {
                 try {
-                    assetManager.open(assetPath).use { it.readBytes() }
+                    val manifest = assetManager.open(BUNDLED_MANIFEST_ASSET_PATH).use { it.readBytes() }
+                    val sig = assetManager.open(BUNDLED_SIGNATURE_ASSET_PATH).use { it.readBytes() }
+                    val yarc = assetManager.open(BUNDLED_YARC_ASSET_PATH).use { it.readBytes() }
+                    SignedYaraBundle(
+                        manifestBytes = manifest,
+                        signatureBytes = sig,
+                        yarcBytes = yarc
+                    )
                 } catch (_: IOException) {
                     null
                 }
             },
+            publicKeyHex = publicKeyHex,
             bridge = bridge,
             perEntryTimeoutSecs = perEntryTimeoutSecs
         )

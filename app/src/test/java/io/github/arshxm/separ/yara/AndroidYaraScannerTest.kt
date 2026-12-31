@@ -9,15 +9,23 @@ import io.github.arshxm.separ.core.yara.YaraRunResult
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AndroidYaraScannerTest {
 
+    private val validPubKeyHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    private val dummyBundle = SignedYaraBundle(
+        manifestBytes = byteArrayOf(1, 2),
+        signatureBytes = ByteArray(64) { 3 },
+        yarcBytes = byteArrayOf(4, 5, 6)
+    )
+
     @Test
-    fun `successful scan maps metadata and offsets into YaraFindingMapper findings and frees handle`() {
+    fun `successful signed bundle scan maps metadata and offsets into YaraFindingMapper findings and frees handle`() {
         val bridge = FakeYaraBridge(
-            loadJson = """{"ok":true,"handle":42}""",
+            loadJson = """{"ok":true,"handle":42,"bundleVersion":"2026.12.31-dev","ruleCount":3}""",
             scanResponses = mapOf(
                 "classes.dex" to """
                 {
@@ -45,7 +53,8 @@ class AndroidYaraScannerTest {
             )
         )
         val scanner = AndroidYaraScanner(
-            yarcBytesProvider = { byteArrayOf(1, 2, 3) },
+            bundleProvider = { dummyBundle },
+            publicKeyHex = validPubKeyHex,
             bridge = bridge
         )
 
@@ -74,12 +83,35 @@ class AndroidYaraScannerTest {
     }
 
     @Test
+    fun `signature_invalid digest_mismatch and invalid_manifest map to Failed without calling freeRules`() {
+        for (code in listOf("signature_invalid", "digest_mismatch", "invalid_manifest")) {
+            val bridge = FakeYaraBridge(
+                loadJson = """{"ok":false,"code":"$code","message":"verification failed: $code"}"""
+            )
+            val scanner = AndroidYaraScanner(
+                bundleProvider = { dummyBundle },
+                publicKeyHex = validPubKeyHex,
+                bridge = bridge
+            )
+
+            val result = scanner.scan(emptySequence())
+
+            assertTrue("Expected Failed for $code", result is YaraRunResult.Failed)
+            val failed = result as YaraRunResult.Failed
+            assertEquals("verification failed: $code", failed.message)
+            assertEquals(code, failed.detail)
+            assertTrue(bridge.freedHandles.isEmpty())
+        }
+    }
+
+    @Test
     fun `incompatible_version maps cleanly without calling freeRules`() {
         val bridge = FakeYaraBridge(
             loadJson = """{"ok":false,"code":"incompatible_version","expected":14,"actual":12,"message":"incompatible .yarc version"}"""
         )
         val scanner = AndroidYaraScanner(
-            yarcBytesProvider = { byteArrayOf(1, 2, 3) },
+            bundleProvider = { dummyBundle },
+            publicKeyHex = validPubKeyHex,
             bridge = bridge
         )
 
@@ -95,7 +127,7 @@ class AndroidYaraScannerTest {
     @Test
     fun `timeout retains prior entry matches and frees handle`() {
         val bridge = FakeYaraBridge(
-            loadJson = """{"ok":true,"handle":77}""",
+            loadJson = """{"ok":true,"handle":77,"bundleVersion":"2026.12.31-dev","ruleCount":3}""",
             scanResponses = mapOf(
                 "classes.dex" to """
                 {
@@ -114,7 +146,8 @@ class AndroidYaraScannerTest {
             )
         )
         val scanner = AndroidYaraScanner(
-            yarcBytesProvider = { byteArrayOf(1, 2, 3) },
+            bundleProvider = { dummyBundle },
+            publicKeyHex = validPubKeyHex,
             bridge = bridge,
             perEntryTimeoutSecs = 15
         )
@@ -137,29 +170,29 @@ class AndroidYaraScannerTest {
     }
 
     @Test
-    fun `invalid_rules maps to Failed without calling freeRules`() {
-        val bridge = FakeYaraBridge(
-            loadJson = """{"ok":false,"code":"invalid_rules","message":"corrupt .yarc"}"""
-        )
-        val scanner = AndroidYaraScanner(
-            yarcBytesProvider = { byteArrayOf(1, 2, 3) },
-            bridge = bridge
-        )
+    fun `blank or malformed publicKeyHex fails closed as Unavailable without calling bridge`() {
+        for (badKey in listOf("", "   ", "abcd", "z".repeat(64))) {
+            val bridge = FakeYaraBridge(available = true)
+            val scanner = AndroidYaraScanner(
+                bundleProvider = { dummyBundle },
+                publicKeyHex = badKey,
+                bridge = bridge
+            )
 
-        val result = scanner.scan(emptySequence())
+            val result = scanner.scan(emptySequence())
 
-        assertTrue(result is YaraRunResult.Failed)
-        val failed = result as YaraRunResult.Failed
-        assertEquals("corrupt .yarc", failed.message)
-        assertEquals("invalid_rules", failed.detail)
-        assertTrue(bridge.freedHandles.isEmpty())
+            assertTrue("Expected Unavailable for badKey='$badKey'", result is YaraRunResult.Unavailable)
+            assertFalse(bridge.loadCalled)
+            assertTrue(bridge.freedHandles.isEmpty())
+        }
     }
 
     @Test
-    fun `missing native library or missing yarc asset maps to Unavailable`() {
+    fun `missing native library or missing bundle asset maps to Unavailable`() {
         val unavailableBridge = FakeYaraBridge(available = false, reason = "lib missing")
         val scannerNoLib = AndroidYaraScanner(
-            yarcBytesProvider = { byteArrayOf(1, 2, 3) },
+            bundleProvider = { dummyBundle },
+            publicKeyHex = validPubKeyHex,
             bridge = unavailableBridge
         )
         val resNoLib = scannerNoLib.scan(emptySequence())
@@ -168,24 +201,27 @@ class AndroidYaraScannerTest {
 
         val availableBridge = FakeYaraBridge(available = true)
         val scannerNoAsset = AndroidYaraScanner(
-            yarcBytesProvider = { null },
+            bundleProvider = { null },
+            publicKeyHex = validPubKeyHex,
             bridge = availableBridge
         )
         val resNoAsset = scannerNoAsset.scan(emptySequence())
         assertTrue(resNoAsset is YaraRunResult.Unavailable)
+        assertFalse(availableBridge.loadCalled)
         assertTrue(availableBridge.freedHandles.isEmpty())
     }
 
     @Test
     fun `unreadable entry records UnscannedEntry and still frees handle`() {
         val bridge = FakeYaraBridge(
-            loadJson = """{"ok":true,"handle":99}""",
+            loadJson = """{"ok":true,"handle":99,"bundleVersion":"2026.12.31-dev","ruleCount":3}""",
             scanResponses = mapOf(
                 "classes2.dex" to """{"status":"ok","matches":[]}"""
             )
         )
         val scanner = AndroidYaraScanner(
-            yarcBytesProvider = { byteArrayOf(1, 2, 3) },
+            bundleProvider = { dummyBundle },
+            publicKeyHex = validPubKeyHex,
             bridge = bridge
         )
 
@@ -206,16 +242,26 @@ class AndroidYaraScannerTest {
     private class FakeYaraBridge(
         private val available: Boolean = true,
         private val reason: String? = null,
-        private val loadJson: String = """{"ok":true,"handle":1}""",
+        private val loadJson: String = """{"ok":true,"handle":1,"bundleVersion":"2026.12.31-dev","ruleCount":3}""",
         private val scanResponses: Map<String, String> = emptyMap()
     ) : YaraBridge {
+        var loadCalled = false
         val freedHandles = mutableListOf<Long>()
         private var nextIndex = 0
         private val orderedResponses = scanResponses.values.toList()
 
         override fun isAvailable(): Boolean = available
         override fun unavailableReason(): String? = reason
-        override fun loadRules(yarcBytes: ByteArray): String = loadJson
+
+        override fun loadSignedRules(
+            manifestBytes: ByteArray,
+            signatureBytes: ByteArray,
+            yarcBytes: ByteArray,
+            publicKeyBytes: ByteArray
+        ): String {
+            loadCalled = true
+            return loadJson
+        }
 
         override fun scanBytes(handle: Long, data: ByteArray, timeoutSecs: Int): String {
             val response = orderedResponses.getOrElse(nextIndex) { """{"status":"ok","matches":[]}""" }

@@ -59,11 +59,13 @@ PRIVATE-NOTES.md
 *.xapk
 *.idsig
 
-# Rust spike and native JNI build output, plus Windows native libraries (**/build/ and *.so are already covered above)
+# Rust spike and native JNI build output, plus signed rule bundle artifacts (**/build/ and *.so are already covered above)
 spike/target/
 native/separ-yara-jni/target/
+app/src/main/assets/yara/
 *.dll
 *.yarc
+*.sig
 spike/android-probe/.kotlin/
 spike/android-probe/**/jniLibs/
 spike/android-probe/**/assets/
