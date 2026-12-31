@@ -7,12 +7,31 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M6: On-Device YARA Polish, Physical ARM64 & Packaging (In Progress)** *(M4/M5 core complete; M2 external blockers—GitHub Actions billing and real sample hashes—stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M6 Step 1: Signed YARA bundle status UI & release bundle workflow (2026-12-31)**
-- **Next Step:** **M6 Step 2: Physical arm64 & 16 KB paging verification + ABI split packaging**
+- **Current Step:** **M6 Step 2: Per-ABI APK splits & 16 KB alignment verification (2026-12-31)**
+- **Next Step:** **M6 Step 3: Governance sign-off (ADR 0017, ADR 0020, yara-unscanned-entries) & M2 external blockers**
 
 ---
 
 ## What Is Done
+
+### M6 Step 2: Per-ABI APK splits & 16 KB alignment verification (2026-12-31)
+- **Reviewer recommendation (not a decision):** added opt-in per-ABI APK splits and explicit 16 KB uncompressed native library packaging in `app/build.gradle.kts`, keeping `DESIGN.md`, `AGENTS.md`, `spike/`, ADR 0017 (`Status: Proposed`), ADR 0020 (`Status: Proposed`), `:core`, `:cli`, Room v2 schema, `ScanReport` JSON schema, and Gradle dependencies unchanged:
+  - Added configuration-cache-safe `enableAbiSplits` (`providers.gradleProperty("separ.abiSplits").map { it.toBoolean() }.getOrElse(false)`), `splits { abi { isEnable = enableAbiSplits; reset(); include("arm64-v8a", "x86_64"); isUniversalApk = true } }`, and explicit `packaging { jniLibs { useLegacyPackaging = false } }`.
+- Packaging & 16 KB alignment verification (`Observed (agent-run, 2026-12-31)`):
+  - `.\gradlew.bat :app:assembleDebug :app:compileDebugAndroidTestKotlin --rerun-tasks`: passed (`BUILD SUCCESSFUL in 20s`, `55 actionable tasks`).
+  - `.\gradlew.bat :app:assembleDebug "-Psepar.abiSplits=true" --rerun-tasks` (quoted in PowerShell 5.1 so `-Psepar.abiSplits=true` is not tokenized at `.`): passed (`BUILD SUCCESSFUL in 18s`, `44 actionable tasks`).
+  - Generated APK byte sizes (`app/build/outputs/apk/debug/`):
+    - `app-arm64-v8a-debug.apk`: `50,517,649` bytes
+    - `app-x86_64-debug.apk`: `54,281,627` bytes
+    - `app-universal-debug.apk`: `65,079,023` bytes
+  - Android SDK build-tools `36.0.0` `zipalign -c -P 16 -v 4` exited `0` (`Verification successful`) on `app-arm64-v8a-debug.apk`, `app-x86_64-debug.apk`, and `app-universal-debug.apk` (with 16 KB-aligned `.so` offsets such as `36372480` and `47169536`).
+  - ZIP entry inspection of `app-arm64-v8a-debug.apk`: `lib/arm64-v8a/libsepar_yara_jni.so` present and stored uncompressed (`Length=10741848`, `CompressedLength=10741848`), `lib/x86_64/` absent (`0` entries), and `assets/yara/bundle-manifest.json`, `assets/yara/bundle-manifest.sig`, and `assets/yara/bundled-rules.yarc` present.
+  - 16 KB runtime status: only `Pixel_8` AVD (`API 34`) is installed locally and both the API 34 emulator and physical Android 17 device report `getconf PAGE_SIZE = 4096`; 16 KB runtime verification (`PAGE_SIZE = 16384`) remains open until a 16 KB emulator image or physical device is available.
+- Automated verification (`Observed (agent-run, 2026-12-31)`):
+  - `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks`: passed (`lintYaraRules`: `3 file(s) checked, 0 violations.`; `checkForbiddenFiles`: `221 files checked, 12 in spike/`).
+  - `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks`: passed (`1` test, `0` skipped, `0` failures, `0` errors).
+  - `.\gradlew.bat :app:connectedDebugAndroidTest --rerun-tasks` on API 34 emulator (`Pixel_8(AVD) - 14`): **9/9 connected Android tests passing across 3 suites (`AndroidYaraBridgeInstrumentedTest`: 2, `SeparAppUiTest`: 3, `SeparRuntimePersistenceTest`: 4; 0 skipped, 0 failures, 0 errors).**
+  - Automated test suite: **274 Gradle unit tests passing across 31 test suites (`:core`: 212 across 19 suites [`ResilientZipExtractorTest`: 10, `ArscLibBehaviorTest`: 5, `ManifestParserTest`: 9, `ManifestTextFormatterTest`: 5, `FindingTest`: 7, `ScanPipelineTest`: 25, `RuleEvaluatorTest`: 26, `RuleLintTest`: 2, `YamlRuleLoaderTest`: 10, `YaraRuleLinterTest`: 22, `ApkSigBehaviorTest`: 4, `SignatureInspectorTest`: 9, `EvidenceSanitizerTest`: 10, `FakeYaraScannerTest`: 2, `SyntheticYaraFindingsTest`: 14, `YaraFindingMapperTest`: 22, `YrMatchDecoderTest`: 4, `YrNdjsonParserTest`: 4, `YrProcessScannerTest`: 22], `:cli`: 16 in `SeparCliTest`, `:app`: 46 across 11 suites [`CoreLinkageTest`: 1, `SavedReportMapperTest`: 3, `ApkScanProgressModelTest`: 4, `InstalledPackageMapperTest`: 5, `ReportInspectorModelsTest`: 5, `ReportSummaryLogicTest`: 4, `RulesUiLogicTest`: 4, `InstalledAppUiLogicTest`: 3, `SeparNoticesTest`: 2, `SeparThemeTokensTest`: 5, `AndroidYaraScannerTest`: 10]) + 9 connected Android tests across 3 suites on API 34 emulator + 1 `:cli:yaraIntegrationTest` with 0 failures, 0 errors, and 0 skipped.**
 
 ### M6 Step 1: Signed YARA bundle status UI & release bundle workflow (2026-12-31)
 - **Reviewer recommendation (not a decision):** surfaced verified YARA bundle status in `:app` UI and added a manual CI release-bundle signing workflow while keeping `DESIGN.md`, `AGENTS.md`, `spike/`, ADR 0017 (`Status: Proposed`), ADR 0020 (`Status: Proposed`), `:core`, `:cli`, Room v2 schema, `ScanReport` JSON schema, and Gradle dependencies unchanged:
@@ -794,4 +813,4 @@ Before making the repository public or publishing to a public remote, complete e
 2. Run `.\native\separ-yara-jni\build-android.ps1` if native `.so` libraries, signed `app/src/main/assets/yara/` bundle assets, or `separ.ruleBundlePubKeyHex` in `local.properties` are not yet generated locally.
 3. Verify Cargo tests (`Push-Location native\separ-yara-jni ; cargo test -- --nocapture ; Pop-Location`), Gradle checks (`.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks`, `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks`), and `.\gradlew.bat :app:connectedDebugAndroidTest --rerun-tasks` against API 34 emulator (`Pixel_8(AVD) - 14`).
 4. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (ADR 0017, ADR 0020, and the 2026-12-31 pre-M5 `.yarc` note).
-5. Next: **M6 Step 2: Physical arm64 & 16 KB paging verification + ABI split packaging**; M2 external blockers (GitHub Actions billing, real sample hashes), Android 17 Espresso test-dependency update, and ADR 0017 / ADR 0020 decisions remain tracked above.
+5. Next: **M6 Step 3: Governance sign-off (ADR 0017, ADR 0020, yara-unscanned-entries) & M2 external blockers**; 16 KB runtime verification (`PAGE_SIZE = 16384`), M2 external blockers (GitHub Actions billing, real sample hashes), Android 17 Espresso test-dependency update, and ADR 0017 / ADR 0020 decisions remain tracked above.

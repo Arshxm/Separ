@@ -88,6 +88,28 @@ android {
         compose = true
         buildConfig = true
     }
+
+    // Opt-in per-ABI splits (-Psepar.abiSplits=true) preserve default universal APK builds
+    // for connectedAndroidTest while letting release/packaging produce per-ABI APKs.
+    val enableAbiSplits = providers.gradleProperty("separ.abiSplits")
+        .map { it.toBoolean() }
+        .getOrElse(false)
+
+    splits {
+        abi {
+            isEnable = enableAbiSplits
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
+    // Store .so files uncompressed and page-aligned in the APK for 16 KB page-size compatibility.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
 }
 
 val sourceYamlRulesDir = rootProject.layout.projectDirectory.dir("rules/yaml")
