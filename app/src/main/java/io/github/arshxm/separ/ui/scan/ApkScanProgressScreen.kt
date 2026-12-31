@@ -135,6 +135,7 @@ fun ApkScanProgressScreen(
             val verName = info.outputData.getString(ApkScanWorker.KEY_VERSION_NAME)
             val rawVerCode = info.outputData.getLong(ApkScanWorker.KEY_VERSION_CODE, -1L)
             val verCode = rawVerCode.takeIf { it >= 0L }
+            val yaraApplied = info.outputData.getBoolean(ApkScanWorker.KEY_YARA_ENABLED, false)
             onScanComplete(
                 report,
                 SeparReportUiModel.fromApkScanReport(
@@ -145,7 +146,8 @@ fun ApkScanProgressScreen(
                     manifestSnapshot = manifestSnapshot ?: report.parsedManifest
                         ?.takeIf { !it.isMalformed }
                         ?.let(ReportManifestSnapshot::fromParsedManifest),
-                    signingSnapshot = signingSnapshot
+                    signingSnapshot = signingSnapshot,
+                    yaraApplied = yaraApplied
                 )
             )
         } catch (e: CancellationException) {
@@ -155,11 +157,18 @@ fun ApkScanProgressScreen(
         }
     }
 
-    val checklist = remember(activeStage, isCompleted) {
+    val yaraEnabled = when (workState) {
+        WorkInfo.State.SUCCEEDED ->
+            workInfo?.outputData?.getBoolean(ApkScanWorker.KEY_YARA_ENABLED, true) ?: true
+        else ->
+            workInfo?.progress?.getBoolean(ApkScanWorker.KEY_YARA_ENABLED, true) ?: true
+    }
+
+    val checklist = remember(activeStage, isCompleted, yaraEnabled) {
         ApkScanProgressModel.buildChecklist(
             activeStage = activeStage,
             isCompleted = isCompleted,
-            yaraEnabled = false
+            yaraEnabled = yaraEnabled
         )
     }
     val progress = remember(checklist, isPreparing) {
@@ -310,7 +319,7 @@ fun ApkScanProgressScreen(
                     }
 
                     Text(
-                        text = "On-device YARA scanning is scheduled for a later milestone; archive, manifest, signing, and bundled YAML checks still run.",
+                        text = "Archive, manifest, signing, bundled YAML, and on-device YARA checks run locally on this device.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

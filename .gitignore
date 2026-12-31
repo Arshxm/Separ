@@ -59,8 +59,9 @@ PRIVATE-NOTES.md
 *.xapk
 *.idsig
 
-# Rust spike build output and Windows native libraries (**/build/ and *.so are already covered above)
+# Rust spike and native JNI build output, plus Windows native libraries (**/build/ and *.so are already covered above)
 spike/target/
+native/separ-yara-jni/target/
 *.dll
 *.yarc
 spike/android-probe/.kotlin/

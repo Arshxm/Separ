@@ -3,6 +3,7 @@ package io.github.arshxm.separ.ui.report
 import io.github.arshxm.separ.core.model.Finding
 import io.github.arshxm.separ.core.model.ScanReport
 import io.github.arshxm.separ.core.pipeline.FindingOrder
+import io.github.arshxm.separ.core.yara.YaraRunResult
 import io.github.arshxm.separ.scan.InstalledAppScanResult
 import io.github.arshxm.separ.scan.InstalledAppSummary
 import io.github.arshxm.separ.ui.scan.formatVersionSummary
@@ -57,12 +58,23 @@ data class SeparReportUiModel(
             manifestSnapshot: ReportManifestSnapshot? = report.parsedManifest
                 ?.takeIf { !it.isMalformed }
                 ?.let(ReportManifestSnapshot::fromParsedManifest),
-            signingSnapshot: ReportSigningSnapshot? = null
+            signingSnapshot: ReportSigningSnapshot? = null,
+            yaraApplied: Boolean? = null
         ): SeparReportUiModel {
             val cleanFileName = report.apk.fileName.trim().ifEmpty { "Selected APK" }
             val cleanPackage = packageName?.trim()?.takeIf { it.isNotEmpty() }
             val normalizedVersionCode = versionCode?.takeIf { it >= 0L }
             val hasVersion = !versionName.isNullOrBlank() || normalizedVersionCode != null
+            val scopeNote = when {
+                yaraApplied == true ||
+                    report.yaraOutcome is YaraRunResult.Completed ||
+                    report.yaraOutcome is YaraRunResult.Timeout ->
+                    "APK file scan: checked archive structure, manifest, signing certificates, bundled YAML rules, and on-device YARA rules locally on this device."
+                yaraApplied == false || report.yaraOutcome != null ->
+                    "APK file scan: checked archive structure, manifest, signing certificates, and bundled YAML rules locally on this device. On-device YARA rules did not run for this scan."
+                else ->
+                    "APK file scan: checked archive structure, manifest, signing certificates, and bundled YAML rules locally on this device. YARA rules are not yet enabled on Android."
+            }
 
             return SeparReportUiModel(
                 mode = ReportScanMode.APK_FILE,
@@ -74,7 +86,7 @@ data class SeparReportUiModel(
                     null
                 },
                 sha256 = report.apk.sha256.trim().takeIf { it.isNotEmpty() },
-                scopeNote = "APK file scan: checked archive structure, manifest, signing certificates, and bundled YAML rules locally on this device. YARA rules are not yet enabled on Android.",
+                scopeNote = scopeNote,
                 findings = FindingOrder.sort(report.findings),
                 manifest = manifestSnapshot,
                 signing = signingSnapshot

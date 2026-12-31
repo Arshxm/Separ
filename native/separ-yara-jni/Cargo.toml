@@ -1,0 +1,25 @@
+[package]
+name = "separ_yara_jni"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "separ_yara_jni"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "compile_yarc"
+path = "src/bin/compile_yarc.rs"
+
+[dependencies]
+yara-x = { version = "=1.25.0", default-features = false, features = ["constant-folding", "exact-atoms", "fast-regexp", "generate-proto-code", "dex-module", "elf-module"] }
+jni = "0.21"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "unwind"

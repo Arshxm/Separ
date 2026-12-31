@@ -14,8 +14,10 @@ import io.github.arshxm.separ.core.pipeline.ApkSource
 import io.github.arshxm.separ.core.pipeline.ScanPipeline
 import io.github.arshxm.separ.core.pipeline.UnreadableArchiveException
 import io.github.arshxm.separ.core.signing.SignatureInspector
+import io.github.arshxm.separ.core.yara.YaraRunResult
 import io.github.arshxm.separ.ui.report.ReportManifestSnapshot
 import io.github.arshxm.separ.ui.report.ReportSigningSnapshot
+import io.github.arshxm.separ.yara.AndroidYaraScanner
 import java.io.File
 import java.io.InputStream
 import kotlinx.coroutines.CancellationException
@@ -65,7 +67,8 @@ class ApkScanWorker(
             setProgress(
                 workDataOf(
                     KEY_PROGRESS_STAGE to STAGE_PREPARING,
-                    KEY_PROGRESS_LABEL to "Copying APK into private cache..."
+                    KEY_PROGRESS_LABEL to "Copying APK into private cache...",
+                    KEY_YARA_ENABLED to true
                 )
             )
 
@@ -92,19 +95,27 @@ class ApkScanWorker(
                 AndroidInstalledAppProvider.loadBundledYamlRules(applicationContext.assets)
             }
 
+            val yaraScanner = AndroidYaraScanner.fromAssets(applicationContext.assets)
             val report = withContext(Dispatchers.Default) {
                 ScanPipeline.scan(
                     source = NamedFileApkSource(name = displayName, file = tempApkFile),
                     rules = rules,
-                    yaraScanner = null,
+                    yaraScanner = yaraScanner,
                     onStage = { stage ->
                         if (isStopped) {
                             throw CancellationException("Scan cancelled")
                         }
-                        setProgressAsync(workDataOf(KEY_PROGRESS_STAGE to stage.name))
+                        setProgressAsync(
+                            workDataOf(
+                                KEY_PROGRESS_STAGE to stage.name,
+                                KEY_YARA_ENABLED to true
+                            )
+                        )
                     }
                 )
             }
+            val yaraApplied = report.yaraOutcome is YaraRunResult.Completed ||
+                report.yaraOutcome is YaraRunResult.Timeout
 
             val parsed = report.parsedManifest
             val signatureInfo = withContext(Dispatchers.Default) {
@@ -153,7 +164,8 @@ class ApkScanWorker(
                     KEY_SIGNING_SNAPSHOT_PATH to writtenSigningPath,
                     KEY_PACKAGE_NAME to parsed?.packageName,
                     KEY_VERSION_NAME to parsed?.versionName,
-                    KEY_VERSION_CODE to (parsed?.versionCode ?: -1L)
+                    KEY_VERSION_CODE to (parsed?.versionCode ?: -1L),
+                    KEY_YARA_ENABLED to yaraApplied
                 )
             )
         } catch (e: CancellationException) {
@@ -205,6 +217,7 @@ class ApkScanWorker(
         const val KEY_PACKAGE_NAME = "package_name"
         const val KEY_VERSION_NAME = "version_name"
         const val KEY_VERSION_CODE = "version_code"
+        const val KEY_YARA_ENABLED = "yara_enabled"
         const val STAGE_PREPARING = "PREPARING"
     }
 }

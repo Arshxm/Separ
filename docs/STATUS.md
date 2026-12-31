@@ -7,12 +7,33 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M5: Signed Rule Bundles & On-Device YARA-X Bridge (In Progress)** *(M4 core UI complete; M2's remaining external blockers—GitHub Actions billing and real sample hashes—stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M5 Step 1: Pre-M5 yara-x 1.25.0 .yarc header & metadata verification (2026-12-31)**
-- **Next Step:** **M5 Step 2: Production Rust-JNI YARA-X bridge (AndroidYaraScanner)**
+- **Current Step:** **M5 Step 2: Production Rust-JNI YARA-X bridge (AndroidYaraScanner) (2026-12-31)**
+- **Next Step:** **M5 Step 3: Versioned Ed25519 signed rule bundles**
 
 ---
 
 ## What Is Done
+
+### M5 Step 2: Production Rust-JNI YARA-X bridge (`AndroidYaraScanner`) (2026-12-31)
+- **Reviewer recommendation (not a decision):** built the production Rust-JNI YARA-X bridge crate under `native/separ-yara-jni/` and wired `AndroidYaraScanner` into `:app` without modifying `DESIGN.md`, `AGENTS.md`, `spike/`, ADR 0017 (`Status: Proposed`), ADR 0020 (`Status: Proposed`), `:core`, `:cli`, Room v2 schema, `ScanReport` JSON schema, or Gradle dependencies:
+  - Added `native/separ-yara-jni/` (`Cargo.toml` pinning `yara-x = "=1.25.0"` with Variant B features `dex-module` + `elf-module`, `jni = "0.21"`, `serde`, `serde_json`, release `lto = true`, `codegen-units = 1`, `strip = true`, `panic = "unwind"`):
+    - `src/lib.rs`: pure-Rust `load_rules_from_yarc`, `scan_buffer` (with per-entry timeout and 256-byte capped match strings), and `compile_yara_dir_to_yarc`, plus `std::panic::catch_unwind`-wrapped JNI entry points `nativeLoadRules`, `nativeScanBytes`, `nativeFreeRules`, and `nativeDeliberatePanic` (`-99`), plus 3 Rust unit tests.
+    - `src/bin/compile_yarc.rs` and `build-android.ps1`: builds `arm64-v8a` and `x86_64` `libsepar_yara_jni.so` into `app/src/main/jniLibs/` and compiles `rules/yara/` into `app/src/main/assets/yara/bundled-rules.yarc` (ignored by Git).
+  - Updated `.gitignore` (`native/separ-yara-jni/target/`, `*.yarc`) and root `build.gradle.kts` (`checkForbiddenFiles` blocking `.yarc` and `native/separ-yara-jni/target/`).
+  - Added `YaraBridge.kt` (`YaraBridge` + `NativeYaraBridge` catching `UnsatisfiedLinkError` safely) and `AndroidYaraScanner.kt` (`YaraScanner` implementation parsing bridge JSON via `SeparJson.compact.parseToJsonElement`, always calling `freeRules` in `finally`, mapping `Completed`, `Timeout`, `IncompatibleVersion`, `Failed`, `Unavailable`, and `UnscannedEntry`), and wired `AndroidYaraScanner.fromAssets(applicationContext.assets)` into `ApkScanWorker.kt`, `ApkScanProgressScreen.kt`, and `SeparReportModel.kt`.
+  - Added `AndroidYaraScannerTest.kt` (`6` JVM unit tests using a fake `YaraBridge`), `ApkScanProgressModelTest.kt` (`+1` test for `yaraEnabled = true`, now `4`), and `AndroidYaraBridgeInstrumentedTest.kt` (real JNI `.so` + `.yarc` scan and `-99` deliberate panic test; verified live on API 34 emulator).
+- Native artifact observations (`Observed (agent-run, 2026-12-31)`):
+  - `app/src/main/jniLibs/arm64-v8a/libsepar_yara_jni.so`: `10,655,576` bytes; NDK `28.1.13356709` `llvm-readelf.exe -lW` shows all 4 `LOAD` segments `Align 0x4000` (16 KB aligned).
+  - `app/src/main/jniLibs/x86_64/libsepar_yara_jni.so`: `14,370,688` bytes; `llvm-readelf.exe -lW` shows all 4 `LOAD` segments `Align 0x4000` (16 KB aligned).
+  - `app/src/main/assets/yara/bundled-rules.yarc`: `70,959` bytes (`COMPILED_YARC rules=3 header_version=14`).
+- Verification (`Observed (agent-run, 2026-12-31)`):
+  - `Push-Location native\separ-yara-jni ; cargo test -- --nocapture ; Pop-Location`: **3 tests passed, 0 failed**.
+  - `.\native\separ-yara-jni\build-android.ps1`: passed.
+  - `.\gradlew.bat :app:assembleDebug :app:compileDebugAndroidTestKotlin --rerun-tasks`: passed.
+  - `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks`: passed (`3 file(s) checked, 0 violations.`; `210 files checked, 12 in spike/.`).
+  - `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks`: ran `1` test (`0` skipped, `0` failures, `0` errors).
+  - `.\gradlew.bat :app:connectedDebugAndroidTest --rerun-tasks` (`Pixel_8(AVD) - 14`): passed (**8 connected Android tests passing across 3 suites**: `AndroidYaraBridgeInstrumentedTest`: 1, `SeparAppUiTest`: 3, `SeparRuntimePersistenceTest`: 4; 0 skipped, 0 failures, 0 errors).
+- Automated test suite: **270 Gradle unit tests passing across 31 test suites (`:core`: 212 across 19 suites, `:cli`: 16 in `SeparCliTest`, `:app`: 42 across 11 suites) + 8 connected Android tests across 3 suites + 1 `:cli:yaraIntegrationTest` + 3 Rust unit tests in `native/separ-yara-jni` with 0 failures, 0 errors, and 0 skipped.**
 
 ### M5 Step 1: Pre-M5 yara-x 1.25.0 .yarc header & metadata verification (2026-12-31)
 - **Reviewer recommendation (not a decision):** added 3 pre-M5 `.yarc` verification tests in `spike/src/lib.rs` (`#[cfg(test)] mod tests`) without changing `spike/Cargo.toml` (`yara-x = "=1.25.0"`, `modules-dex-elf`), `DESIGN.md`, `AGENTS.md`, `ADR 0017`, or `ADR 0020`:
@@ -714,7 +735,7 @@ This is a living status document tracking the current progress of `Separ`. It is
 8. **App Module Package (Completed 2026-12-26):** `app/` migrated from `com.not.separ` to `io.github.arshxm.separ`, template `ExampleUnitTest.kt` removed (reviewer recommendation), and `ExampleInstrumentedTest.kt` migrated; `:app` remains excluded in `settings.gradle.kts` until M4 (`AGENTS.md` / `ADR 0001`).
 9. **YARA Title/Location Sanitization in `:core` (Implemented 2026-12-26; decided 2026-12-12):** `YaraFindingMapper` now sanitizes `title` (including `ruleId` fallback), `location`, `explanation`, and split `references` with `EvidenceSanitizer` while `:cli` stdout sanitization stays. `SyntheticYaraFindings` (`buildTimeoutFinding` / `buildUnavailableFinding`) sanitization was added as a reviewer recommendation on 2026-12-26 (`Implementation notes (ADR 0017): unscannedEntries finding and SyntheticYaraFindings sanitization (2026-12-26)`).
 10. **`yara-unscanned-entries` Draft Wording (Implemented 2026-12-26; Step 2e Part B item 4 decided 2026-12-12):** `Source.HEURISTIC`, `INFO`/`MEDIUM`, no JSON schema change, sanitized names capped at `5`, error-code detection decided by developer; draft id (`"yara-unscanned-entries"`), title, explanation, empty location, and evidence format are reviewer recommendations pending developer wording approval.
-11. **Rule Author Attribution and Display (`ADR 0020`, `Status: Proposed`, Reviewer recommendation 2026-12-26):** Pending developer approval of `ADR 0020` (`Finding.author: String? = null`, YAML `author` schema requirement, CLI `Author:` metadata line, M4 Android Level 2 placement). Pre-M5 `.yarc` TODO **verified (2026-12-31, `yara-x = "=1.25.0"`, `modules-dex-elf`)**: `Rules::serialize` / `Rules::deserialize` preserves `author` (`MetaValue::String`) and all required Separ metadata keys for both synthetic and repo `rules/yara/dex/` rules (header serialization version `14` at bytes `8..11`); forwarding `Rule::metadata()` through JNI into `RawYaraMatch.meta` will be implemented in M5 Step 2 (`AndroidYaraScanner`).
+11. **Rule Author Attribution and Display (`ADR 0020`, `Status: Proposed`, Reviewer recommendation 2026-12-26):** Pending developer approval of `ADR 0020` (`Finding.author: String? = null`, YAML `author` schema requirement, CLI `Author:` metadata line, M4 Android Level 2 placement). Pre-M5 `.yarc` verification (`2026-12-31`) and M5 Step 2 `AndroidYaraScanner` Rust-JNI metadata forwarding (`author` + all required Separ metadata) implemented and verified on API 34 emulator (`AndroidYaraBridgeInstrumentedTest`: 1/1 passing).
 12. **M2 External Blockers (Deferred):** Observe first GitHub Actions run for `.github/workflows/rules.yml` (blocked by a GitHub billing issue); replace placeholder/omitted sample hashes in seed YARA rules and build true-positive/corpus tests once the Android app is ready.
 
 ---
@@ -733,7 +754,8 @@ Before making the repository public or publishing to a public remote, complete e
 
 ## How to Resume
 
-1. Ensure the JDK 17 environment and Rust toolchain are active (`java -version`, `cargo --version`).
-2. Verify Cargo spike tests (`Push-Location spike ; cargo test --no-default-features --features modules-dex-elf -- --nocapture ; Pop-Location`) and Gradle tests (`.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks`, `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks`).
-3. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (ADR 0015, ADR 0016, ADR 0017, ADR 0020, and the 2026-12-31 pre-M5 `.yarc` note).
-4. Next: **M5 Step 2: Production Rust-JNI YARA-X bridge (`AndroidYaraScanner`)**; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.
+1. Ensure JDK 17, Rust/Cargo, `cargo-ndk`, and Android NDK (`ANDROID_NDK_HOME`) are active.
+2. Run `.\native\separ-yara-jni\build-android.ps1` if native `.so` or `bundled-rules.yarc` artifacts are not yet generated locally.
+3. Verify Cargo tests (`Push-Location native\separ-yara-jni ; cargo test -- --nocapture ; Pop-Location`), Gradle checks (`.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks`, `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks`), and `.\gradlew.bat :app:connectedDebugAndroidTest --rerun-tasks` when an emulator/device is online (`AndroidYaraBridgeInstrumentedTest`).
+4. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (ADR 0017, ADR 0020, and the 2026-12-31 pre-M5 `.yarc` note).
+5. Next: **M5 Step 3: Versioned Ed25519 signed rule bundles**; M2 external blockers (GitHub Actions billing, real sample hashes) and ADR 0017 / ADR 0020 decisions remain tracked above.

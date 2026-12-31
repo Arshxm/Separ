@@ -183,4 +183,29 @@ class ApkScanProgressModelTest {
         assertNull(uiModel.versionSummary)
         assertEquals(listOf("manifest-malformed"), uiModel.findings.map { it.id })
     }
+
+    @Test
+    fun `buildChecklist with yaraEnabled transitions YARA stage from WAITING to RUNNING to DONE`() {
+        val duringRules = ApkScanProgressModel.buildChecklist(
+            activeStage = ScanStage.RULES,
+            yaraEnabled = true
+        )
+        assertEquals(ApkScanStageState.WAITING, duringRules.last().state)
+        assertEquals(0.6f, ApkScanProgressModel.progressFraction(duringRules)!!, 0.001f)
+
+        val duringYara = ApkScanProgressModel.buildChecklist(
+            activeStage = ScanStage.YARA,
+            yaraEnabled = true
+        )
+        assertEquals(ApkScanStageState.RUNNING, duringYara.last().state)
+        assertEquals(0.8f, ApkScanProgressModel.progressFraction(duringYara)!!, 0.001f)
+
+        val completed = ApkScanProgressModel.buildChecklist(
+            activeStage = ScanStage.YARA,
+            isCompleted = true,
+            yaraEnabled = true
+        )
+        assertEquals(ApkScanStageState.DONE, completed.last().state)
+        assertEquals(1.0f, ApkScanProgressModel.progressFraction(completed)!!, 0.001f)
+    }
 }
