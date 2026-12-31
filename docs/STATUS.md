@@ -7,12 +7,22 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M3 Public-Readiness Docs & Pre-Release Polish (In Progress)** *(M4/M5/M6 core complete; pre-release & external blockers stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M3 Pre-Public Docs Cleanup (`README.md`, `CONTRIBUTING.md`, `AGENTS.md` Rule 6) (2026-12-31)**
-- **Next Step:** **M3 Public-Readiness Step 2: Full git-history privacy and binary audit before flipping repo visibility to Public** *(plus pre-release & external items: `PAGE_SIZE = 16384` live runtime verification, Android 17 `espresso-core` test-dependency update, GitHub Actions billing check for `rules.yml` / `release-rule-bundle.yml`, real sample hashes & corpus tests for the 3 seed YARA rules)*
+- **Current Step:** **M3 Public-Readiness Step 2: Full git-history privacy and binary audit (2026-12-31)**
+- **Next Step:** **M3 Public-Readiness Steps 3–4: Create GitHub issue labels, enable main branch protection, resolve GitHub Actions billing for rules.yml, and flip repo visibility to Public** *(plus pre-v0.1 release checks tracked below)*
 
 ---
 
 ## What Is Done
+
+### M3 Public-Readiness Step 2: Full git-history privacy and binary audit (2026-12-31)
+- **Observed (agent-run, 2026-12-31)** (read-only history audit + docs-only update to `docs/STATUS.md`; zero code, build, schema, rule, workflow, or other doc changes):
+  - **Scope:** HEAD `98e7dd2` (`98e7dd2e2db167f066c7dbcfd6029b4c5c2251e5`), `61` commits, single root commit `8468489` (`8468489807bb836b7ff327d8f9eb1c23ec5cd060`), `2` refs (`refs/heads/main`, `refs/remotes/origin/main`), `228` unique historical file paths, `515` reachable git blobs.
+  - **Results:**
+    - `0` forbidden extensions or paths across all `228` historical paths (checked against `checkForbiddenFiles` rules plus `.exe`, `.env`, `local.properties`, `target/`, and credential/private-note patterns).
+    - Author & committer identity across all `61` commits: exclusively `arshxm@users.noreply.github.com|arshxm@users.noreply.github.com`.
+    - `0` privacy-pattern hits and `0` secret/key-pattern hits across full patch history (`git log --all -p`) and all commit messages (`git log --all --format="%H %s%n%b"`).
+    - Top 10 largest reachable blobs: `app/src/main/res/font/jetbrains_mono_regular.ttf` (`273,900` B), `app/src/main/res/font/jetbrains_mono_medium.ttf` (`273,860` B), and 8 historical versions of `docs/decision-log.md` (`173,353`–`190,937` B) — no `.so`, `.apk`, `.yarc`, or sample binaries.
+  - Gradle JVM unit suite remains unchanged at **274 tests across 31 suites** (docs-only update).
 
 ### M3 Pre-Public Docs Cleanup (2026-12-31)
 - Docs-only public-readiness cleanup keeping `DESIGN.md`, `Context.md`, `docs/decision-log.md`, `spike/`, `:core`, `:cli`, `:app`, `native/`, Room v2 schema, `ScanReport` JSON schema, and all non-Rule-6 sections of `AGENTS.md` unedited:
@@ -817,7 +827,7 @@ Before making the repository public or publishing to a public remote, complete e
 - [x] Apache-2.0 `LICENSE` file committed to repository root.
 - [x] Context.md and DESIGN.md stay public (decided by developer).
 - [x] Confirm the rule license is decided.
-- [x] Re-run forbidden-file checks across the whole commit history (read-only scan, 2026-12-13, HEAD 15ae56f: 24 commits, all refs; no forbidden extensions or paths from the checkForbiddenFiles list, no credential paths, only the noreply author/committer email, 0 privacy-pattern hits). Point-in-time: the Gradle task itself only checks tracked files, so re-run the history scan right before the repo is made public.
+- [x] Re-run forbidden-file checks across the whole commit history (read-only scans: earlier baseline `2026-12-13`, HEAD `15ae56f`, 24 commits; fresh scan `2026-12-31`, HEAD `98e7dd2`, `61` commits, `2` refs, `228` unique historical paths, `515` blobs: `0` forbidden extensions/paths, only `arshxm@users.noreply.github.com`, `0` privacy/secret hits across patches and commit messages, largest blobs only JetBrains Mono `.ttf` fonts and `docs/decision-log.md`). Point-in-time: the Gradle task itself only checks tracked files, so re-run the history scan right before the repo is made public.
 
 ---
 
@@ -827,4 +837,4 @@ Before making the repository public or publishing to a public remote, complete e
 2. Run `.\native\separ-yara-jni\build-android.ps1` if native `.so` libraries, signed `app/src/main/assets/yara/` bundle assets, or `separ.ruleBundlePubKeyHex` in `local.properties` are not yet generated locally.
 3. Verify Cargo tests (`Push-Location native\separ-yara-jni ; cargo test -- --nocapture ; Pop-Location`), Gradle checks (`.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks`, `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks`), and `.\gradlew.bat :app:connectedDebugAndroidTest --rerun-tasks` against API 34 emulator (`Pixel_8(AVD) - 14`).
 4. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (including the 2026-12-31 governance sign-off addenda for ADR 0017 and ADR 0020).
-5. Next: **M3 Public-Readiness Step 2 (full git-history privacy and binary audit before flipping repo visibility to Public)**, followed by pre-release & external items tracked under Open Decisions & TODOs — live `PAGE_SIZE = 16384` runtime verification, Android 17 `espresso-core` test-dependency update, GitHub Actions billing check for `rules.yml` / `release-rule-bundle.yml`, and real sample hashes & corpus/FP tests for the 3 seed YARA rules.
+5. Next: **M3 Public-Readiness Step 3 (create GitHub issue labels, enable `main` branch protection, resolve GitHub Actions billing for `rules.yml`) and Step 4 (flip repo visibility to Public)**, followed by pre-release & external items tracked under Open Decisions & TODOs (`PAGE_SIZE = 16384` live runtime verification, Android 17 `espresso-core` test-dependency update, `release-rule-bundle.yml` Actions verification, and real sample hashes & corpus/FP tests for the 3 seed YARA rules).
