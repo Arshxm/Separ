@@ -7,12 +7,21 @@ This is a living status document tracking the current progress of `Separ`. It is
 ## Current Milestone & Step
 
 - **Milestone:** **M3 Public-Readiness Docs & Pre-Release Polish (In Progress)** *(M4/M5/M6 core complete; pre-release & external blockers stay tracked under Open Decisions & TODOs)*
-- **Current Step:** **M3 Public-Readiness Step 2: Full git-history privacy and binary audit (2026-12-31)**
-- **Next Step:** **M3 Public-Readiness Steps 3–4: Create GitHub issue labels, enable main branch protection, resolve GitHub Actions billing for rules.yml, and flip repo visibility to Public** *(plus pre-v0.1 release checks tracked below)*
+- **Current Step:** **Pre-v0.1 Polish Step 1: Android 17 espresso-core 3.7.0 test-dependency update (2027-01-01)**
+- **Next Step:** **Pre-v0.1 Polish Step 2: Live PAGE_SIZE = 16384 kernel runtime verification** *(followed by Android 17 `SM-S721B` verification of `espresso-core:3.7.0`, YAML rule references audit, seed YARA sample hashes/corpus tests, and GitHub Actions billing hold)*
 
 ---
 
 ## What Is Done
+
+### Pre-v0.1 Polish Step 1: Android 17 espresso-core 3.7.0 test-dependency update (2027-01-01)
+- **Reviewer recommendation (not a decision):** updated `espressoCore` from `"3.5.1"` to `"3.7.0"` in `gradle/libs.versions.toml` while keeping all runtime dependencies, `:app` runtime code, `:core`, `:cli`, `native/`, `spike/`, `DESIGN.md`, `AGENTS.md`, `Context.md`, `README.md`, `CONTRIBUTING.md`, `docs/decision-log.md`, Room v2 schema, and `ScanReport` JSON schema unchanged.
+- **Dependency resolution (`Observed (agent-run, 2027-01-01)`):** `.\gradlew.bat :app:dependencies --configuration debugAndroidTestRuntimeClasspath --no-configuration-cache` confirmed `app/build.gradle.kts`'s explicit `androidTestImplementation(libs.androidx.espresso.core)` promotes transitive `androidx.test.espresso:espresso-core:3.5.0` and `androidx.test.espresso:espresso-idling-resource:3.5.0` from `compose-bom:2026.02.01` (`ui-test-android:1.10.4`) to `3.7.0`.
+- **Verification (`Observed (agent-run, 2027-01-01)`):**
+  - `.\gradlew.bat :app:assembleDebug :app:compileDebugAndroidTestKotlin --rerun-tasks`: passed (`BUILD SUCCESSFUL in 30s`, `55` tasks).
+  - `.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks`: passed (**274 JVM unit tests across 31 suites**, `0` failures, `0` errors, `0` skipped; `lintYaraRules`: `3 file(s) checked, 0 violations.`; `checkForbiddenFiles`: `221 files checked, 12 in spike/`).
+  - `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks`: passed (`1` test, `0` failures, `0` errors, `0` skipped).
+  - `.\gradlew.bat :app:connectedDebugAndroidTest --rerun-tasks` on API 34 emulator (`Pixel_8(AVD) - 14`): **9/9 connected Android tests passing across 3 suites (`AndroidYaraBridgeInstrumentedTest`: 2, `SeparAppUiTest`: 3, `SeparRuntimePersistenceTest`: 4; `0` failures, `0` errors, `0` skipped)**. Physical `arm64-v8a` Android 17 device (`SM-S721B`) was **not connected** during this run, so live Android 17 verification of `SeparAppUiTest` with `espresso-core:3.7.0` remains pending.
 
 ### M3 Public-Readiness Step 2: Full git-history privacy and binary audit (2026-12-31)
 - **Observed (agent-run, 2026-12-31)** (read-only history audit + docs-only update to `docs/STATUS.md`; zero code, build, schema, rule, workflow, or other doc changes):
@@ -815,7 +824,7 @@ This is a living status document tracking the current progress of `Separ`. It is
 11. **Rule Author Attribution and Display (`ADR 0020`, `Status: Accepted`, Decided 2026-12-31):** Decided by developer, 2026-12-31: `ADR 0020` accepted after end-to-end verification across `Finding.author: String? = null`, YAML `author` schema requirement across all 9 rules, CLI `Author:` metadata output, Android Level 2 display, `.yarc` metadata round-trip (M5 Step 1), and JNI forwarding on API 34 emulator + physical `arm64-v8a` device.
 12. **Android Packaging Strategy (Decided 2026-12-31):** Decided by developer, 2026-12-31 (`ADR 0017 Addendum (2026-12-31)`): `packaging { jniLibs { useLegacyPackaging = false } }` (uncompressed 16 KB-aligned `.so`) plus opt-in per-ABI splits (`-Psepar.abiSplits=true`) for releases, keeping universal APK as the default for local and instrumented builds.
 13. **M2 External Blockers (Open / Deferred):** Check GitHub Actions billing and observe runs for `.github/workflows/rules.yml` and `.github/workflows/release-rule-bundle.yml`; add real sample hashes and corpus/FP tests for the 3 seed YARA rules.
-14. **Android 17 Espresso Test Dependency Update (Open / Future):** `SeparAppUiTest` (`3/3`) hits `NoSuchMethodException: android.hardware.input.InputManager.getInstance []` in pinned `espresso-core` on Android 17 (`SM-S721B`), while passing `3/3` on API 34 (`Pixel_8(AVD) - 14`). Tracked for a dedicated Espresso test-dependency update.
+14. **Android 17 Espresso Test Dependency Update (Updated to `3.7.0`, Pending Android 17 Run — 2027-01-01):** `espressoCore` was bumped from `"3.5.1"` to `"3.7.0"` in `gradle/libs.versions.toml` and verified on API 34 emulator (`Pixel_8(AVD) - 14`, `SeparAppUiTest`: `3/3` passing; `9/9` connected tests total). `SM-S721B` (Android 17) was not connected during the 2027-01-01 run, so verifying that `3.7.0` resolves the `NoSuchMethodException: android.hardware.input.InputManager.getInstance []` failure on Android 17 remains pending.
 
 ---
 
@@ -837,4 +846,4 @@ Before making the repository public or publishing to a public remote, complete e
 2. Run `.\native\separ-yara-jni\build-android.ps1` if native `.so` libraries, signed `app/src/main/assets/yara/` bundle assets, or `separ.ruleBundlePubKeyHex` in `local.properties` are not yet generated locally.
 3. Verify Cargo tests (`Push-Location native\separ-yara-jni ; cargo test -- --nocapture ; Pop-Location`), Gradle checks (`.\gradlew.bat test lintYaraRules checkForbiddenFiles --rerun-tasks`, `.\gradlew.bat :cli:yaraIntegrationTest --rerun-tasks`), and `.\gradlew.bat :app:connectedDebugAndroidTest --rerun-tasks` against API 34 emulator (`Pixel_8(AVD) - 14`).
 4. Review `docs/STATUS.md`, `DESIGN.md` (sections 6.1–6.4, 7), and `docs/decision-log.md` (including the 2026-12-31 governance sign-off addenda for ADR 0017 and ADR 0020).
-5. Next: **M3 Public-Readiness Step 3 (create GitHub issue labels, enable `main` branch protection, resolve GitHub Actions billing for `rules.yml`) and Step 4 (flip repo visibility to Public)**, followed by pre-release & external items tracked under Open Decisions & TODOs (`PAGE_SIZE = 16384` live runtime verification, Android 17 `espresso-core` test-dependency update, `release-rule-bundle.yml` Actions verification, and real sample hashes & corpus/FP tests for the 3 seed YARA rules).
+5. Next: **Pre-v0.1 Polish Step 2 (`PAGE_SIZE = 16384` live kernel runtime verification)** (repo is Public with `main` ruleset and issue labels active; GitHub Actions billing hold remains open), plus remaining open items tracked under Open Decisions & TODOs (Android 17 `SM-S721B` verification of `espresso-core:3.7.0`, YAML rule references audit, `release-rule-bundle.yml` Actions verification, and real sample hashes & corpus/FP tests for the 3 seed YARA rules).
