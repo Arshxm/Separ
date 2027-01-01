@@ -4,10 +4,10 @@ Separ is an offline, open-source static triage tool for Android APKs and install
 
 Every finding reports what was matched, where it appeared, and why it matters in plain language.
 
-## What Separ is NOT (Non-goals)
+## v1 Scope & Current Non-Goals
 
 - **Offline only:** No cloud scanning, no file uploads, and no telemetry. Everything runs locally on your machine or device.
-- **Static triage only:** No dynamic analysis, no sandboxing, no decompiler in v1, and no real-time antivirus or background protection.
+- **Static triage only (v1):** Dynamic analysis, sandboxing, a decompiler, and real-time/background protection are out of scope in v1 and planned for future releases after the v1 launch.
 - **No risk score or verdict:** Separ never outputs a "% malicious" score, letter grade, or "safe" badge. Static rules cannot prove an app is safe; findings are evidence to inspect, not a conclusion.
 
 ## Current Capabilities
