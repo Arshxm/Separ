@@ -93,7 +93,7 @@ Separ uses separate licenses for code, detection rules, and bundled fonts:
 ## Current Status & Known Limitations
 
 - **Pre-v0.1 status:** Core JVM, CLI, Android app, signed YARA-X bridge, and 16 KB ELF alignment checks are implemented, with pre-release checks still open:
-  - Live `PAGE_SIZE = 16384` kernel runtime verification (tested so far only on `PAGE_SIZE = 4096` devices/emulators; ELF `LOAD` alignment and `zipalign -c -P 16 -v 4` are verified).
+  - Live `PAGE_SIZE = 16384` kernel runtime verification passed on an Android 15 (API 35) `x86_64` 16 KB emulator (`9/9` connected tests, using `yara-x` `pulley` on Android `x86_64`); physical `arm64-v8a` 16 KB hardware remains untested (`arm64-v8a` ELF `0x4000` alignment, `zipalign -c -P 16 -v 4`, and Wasmtime 64 KB code alignment are verified).
   - Real sample hashes and benign-corpus / true-positive tests for the 3 seed YARA rules under `rules/yara/dex/`.
   - GitHub Actions billing activation to run `.github/workflows/rules.yml` and `.github/workflows/release-rule-bundle.yml`.
 - **Further reading:**

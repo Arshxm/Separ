@@ -22,6 +22,11 @@ sha2 = "0.10"
 hex = "0.4"
 rand = "0.8"
 
+# wasmtime 48.0.12 aligns x86_64 JIT .text to 4 KB (0x1000), which panics on 16 KB kernels;
+# arm64-v8a is already 64 KB (0x10000) aligned, so pulley is enabled strictly for Android x86_64.
+[target.'cfg(all(target_os = "android", target_arch = "x86_64"))'.dependencies]
+yara-x = { version = "=1.25.0", default-features = false, features = ["pulley"] }
+
 [profile.release]
 lto = true
 codegen-units = 1
